@@ -1,0 +1,323 @@
+from datetime import date
+from decimal import Decimal
+from typing import Literal
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter
+from pydantic import BaseModel, Field
+from sqlalchemy import func, or_, select
+
+from .. import activity, invoicing, ledger
+from ..config import limits, plan, plans
+from ..errors import Problem
+from ..invoicing import Email
+from ..models import (AbuseReport, Activity, Application, Batch, Business, Control, Invoice, Payment, Send,
+                      SmtpAccount, Subscription, User)
+from ..sender import sent_today
+from ..timeutil import day_start, now, today
+from .auth import send_password_link
+from .common import AdminDb, find, page, usage_of
+
+router = APIRouter(prefix="/admin")
+
+
+@router.get("/dashboard")
+def dashboard(s: AdminDb):
+    count = lambda model, *where: s.scalar(select(func.count()).select_from(model).where(*where))
+    return {
+        "stop_all": s.get_one(Control, 1).stop_all,
+        "new_applications": count(Application, Application.status == "new"),
+        "customers": count(Business, Business.status == "active"),
+        "open_reports": count(AbuseReport, AbuseReport.status == "open"),
+        "accepted_today": count(Send, Send.status == "accepted", Send.finished_at >= day_start()),
+        "waiting": count(Send, Send.status == "queued"),
+        "unknown": count(Send, Send.status == "unknown"),
+        "paused_batches": count(Batch, Batch.paused_reason != ""),
+        "failed_accounts": count(SmtpAccount, SmtpAccount.status == "failed", SmtpAccount.deleted_at.is_(None)),
+    }
+
+
+class Switch(BaseModel):
+    on: bool
+
+
+@router.post("/stop-all")
+def stop_all(data: Switch, s: AdminDb):
+    # Waits for any claim in progress; every later claim sees the new value.
+    s.scalars(select(Control).with_for_update()).one().stop_all = data.on
+    activity.record(s, "admin", "All sending stopped" if data.on else "Sending allowed again")
+    s.commit()
+    return {"stop_all": data.on}
+
+
+# --- Applications -------------------------------------------------------------------------
+
+@router.get("/applications")
+def applications(s: AdminDb, status: str = "", p: int = 1):
+    query = select(Application).order_by(Application.created_at.desc())
+    if status:
+        query = query.where(Application.status == status)
+    rows, more = page(s, query, p)
+    keys = [c.key for c in Application.__table__.columns]
+    return {"rows": [{k: getattr(a, k) for k in keys} for a, in rows], "more": more}
+
+
+class ApplicationUpdate(BaseModel):
+    status: Literal["new", "contacted", "rejected"]
+    notes: str = Field(default="", max_length=3000)
+
+
+@router.put("/applications/{id}")
+def update_application(id: UUID, data: ApplicationUpdate, s: AdminDb):
+    a = find(s, Application, id)
+    if a.status != "approved":
+        a.status = data.status
+    a.notes = data.notes
+    activity.record(s, "admin", f"Application marked {a.status}", a.business_name)
+    s.commit()
+    return {"ok": True}
+
+
+# --- Payments -----------------------------------------------------------------------------
+
+class PaymentIn(BaseModel):
+    kind: Literal["plan", "extra", "smtp_setup"]
+    plan_code: str = ""
+    interval: Literal["monthly", "yearly", ""] = ""
+    start: Literal["now", "after"] = "after"
+    packs: int = Field(default=1, ge=1, le=100)
+    amount: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    paid_on: date
+    method: str = Field(min_length=1, max_length=60)
+    reference: str = Field(min_length=1, max_length=120)
+    note: str = Field(default="", max_length=500)
+
+
+def _record_payment(s, business_id: UUID, d: PaymentIn) -> Payment:
+    """The business must be locked."""
+    if d.paid_on > today():
+        raise Problem("The payment date is in the future.", field="paid_on")
+    chosen = plan(d.plan_code) if d.kind == "plan" else None
+    if d.kind == "plan" and (not chosen or not d.interval):
+        raise Problem("Choose a plan, and monthly or yearly.", field="plan_code")
+    pay = Payment(id=uuid4(), business_id=business_id, kind=d.kind, plan_code=chosen["code"] if chosen else "",
+                  interval=d.interval if chosen else "", amount=d.amount, paid_on=d.paid_on, method=d.method.strip(),
+                  reference=d.reference.strip(), note=d.note.strip())
+    s.add(pay)
+    s.flush()
+    if chosen:
+        ledger.add_plan(s, pay, chosen, d.start == "now")
+    elif d.kind == "extra":
+        ledger.add_extra(s, pay, plans()["extra"]["emails"] * d.packs)
+    activity.record(s, "admin", "Payment recorded", f"{d.kind} Rs {d.amount} {d.method}", business_id)
+    return pay
+
+
+class PaymentRequest(PaymentIn):
+    key: str = Field(min_length=8, max_length=80)
+
+
+@router.post("/customers/{id}/payments")
+def add_payment(id: UUID, data: PaymentRequest, s: AdminDb):
+    find(s, Business, id)
+    result = invoicing.once(s, id, f"pay:{data.key}"[:80], lambda: {"id": str(_record_payment(s, id, data).id)})
+    s.commit()
+    return result
+
+
+def _payment_row(x: Payment, name: str) -> dict:
+    return {"id": x.id, "business_id": x.business_id, "business": name, "kind": x.kind, "plan": x.plan_code,
+            "interval": x.interval, "amount": x.amount, "paid_on": x.paid_on, "method": x.method,
+            "reference": x.reference, "note": x.note}
+
+
+@router.get("/payments")
+def payments(s: AdminDb, p: int = 1):
+    rows, more = page(s, select(Payment, Business.name).join(Business, Business.id == Payment.business_id)
+                      .order_by(Payment.created_at.desc()), p)
+    return {"rows": [_payment_row(x, n) for x, n in rows], "more": more}
+
+
+# --- Customers ----------------------------------------------------------------------------
+
+class CustomerIn(BaseModel):
+    application_id: UUID | None = None
+    name: str = Field(min_length=1, max_length=200)
+    contact_name: str = Field(default="", max_length=200)
+    email: Email
+    phone: str = Field(default="", max_length=30)
+    address: str = Field(default="", max_length=600)
+    payment: PaymentIn
+
+
+@router.post("/customers")
+def create_customer(data: CustomerIn, s: AdminDb):
+    if s.scalar(select(User.id).where(User.email == data.email)):
+        raise Problem("A customer with this email already exists.", 409, "email")
+    if data.payment.kind != "plan":
+        raise Problem("A new customer needs a plan payment.", field="plan_code")
+    application = None
+    if data.application_id:
+        application = s.scalar(select(Application).where(Application.id == data.application_id).with_for_update())
+        if not application or application.business_id:
+            raise Problem("This application was already used.", 409)
+    biz = Business(id=uuid4(), name=data.name.strip(), contact_name=data.contact_name.strip(), email=data.email,
+                   phone=data.phone.strip(), address=data.address.strip(),
+                   daily_limit=limits()["new_account_daily_emails"])
+    s.add(biz)
+    s.flush()
+    user = User(business_id=biz.id, email=data.email)
+    s.add(user)
+    if application:
+        application.status, application.business_id = "approved", biz.id
+    _record_payment(s, biz.id, data.payment)
+    activity.record(s, "admin", "Customer created", biz.name, biz.id)
+    s.flush()
+    send_password_link(s, user, first=True)
+    return {"id": biz.id}
+
+
+@router.get("/customers")
+def customers(s: AdminDb, q: str = "", p: int = 1):
+    query = (select(Business, User.password_hash.is_not(None), Subscription.plan_name, Subscription.ends_at)
+             .join(User, User.business_id == Business.id)
+             .outerjoin(Subscription, (Subscription.business_id == Business.id)
+                        & (Subscription.starts_at <= now()) & (Subscription.ends_at > now()))
+             .order_by(Business.created_at.desc()))
+    if q.strip():
+        query = query.where(or_(Business.name.icontains(q.strip(), autoescape=True),
+                                Business.email.icontains(q.strip(), autoescape=True)))
+    rows, more = page(s, query, p)
+    return {"rows": [{"id": b.id, "name": b.name, "email": b.email, "status": b.status, "daily_limit": b.daily_limit,
+                      "signed_up": ready, "plan": name, "plan_ends_at": ends, "created_at": b.created_at}
+                     for b, ready, name, ends in rows], "more": more}
+
+
+@router.get("/customers/{id}")
+def customer(id: UUID, s: AdminDb):
+    b = find(s, Business, id)
+    usage = usage_of(s, id)
+    user = s.scalars(select(User).where(User.business_id == id)).one()
+    accounts = s.scalars(select(SmtpAccount).where(SmtpAccount.business_id == id, SmtpAccount.deleted_at.is_(None))).all()
+    pays = s.scalars(select(Payment).where(Payment.business_id == id).order_by(Payment.created_at.desc())).all()
+    upcoming = s.scalars(select(Subscription).where(Subscription.business_id == id, Subscription.starts_at > now())).all()
+    return {
+        "id": b.id, "name": b.name, "contact_name": b.contact_name, "email": b.email, "phone": b.phone,
+        "address": b.address, "status": b.status, "daily_limit": b.daily_limit, "login_email": user.email,
+        "signed_up": user.password_hash is not None, "created_at": b.created_at, "usage": usage,
+        "sent_today": sent_today(s, Send.business_id, id),
+        "needed_per_day": -(-usage["plan_granted"] // 30) if usage["plan_granted"] else 0,
+        "upcoming": [{"plan": x.plan_name, "starts_at": x.starts_at} for x in upcoming],
+        "accounts": [{"id": a.id, "label": a.label, "from_email": a.from_email, "host": a.host, "status": a.status,
+                      "spf": a.spf, "dkim": a.dkim, "dmarc": a.dmarc, "daily_limit": a.daily_limit} for a in accounts],
+        "payments": [_payment_row(x, b.name) for x in pays]}
+
+
+class CustomerUpdate(BaseModel):
+    daily_limit: int | None = Field(default=None, ge=0, le=100_000)
+    status: Literal["active", "suspended"] | None = None
+
+
+@router.put("/customers/{id}")
+def update_customer(id: UUID, data: CustomerUpdate, s: AdminDb):
+    find(s, Business, id)
+    b = ledger.lock_business(s, id)
+    if data.daily_limit is not None and data.daily_limit != b.daily_limit:
+        activity.record(s, "admin", "Daily limit changed", f"{b.daily_limit} to {data.daily_limit}", id)
+        b.daily_limit = data.daily_limit
+    if data.status and data.status != b.status:
+        activity.record(s, "admin", "Account suspended" if data.status == "suspended" else "Account active again", b.name, id)
+        b.status = data.status
+    s.commit()
+    return {"ok": True}
+
+
+@router.post("/customers/{id}/password-link")
+def password_link(id: UUID, s: AdminDb):
+    user = s.scalar(select(User).where(User.business_id == id))
+    if not user:
+        raise Problem("Not found.", 404)
+    activity.record(s, "admin", "Password link sent", "", id)
+    send_password_link(s, user, first=user.password_hash is None)
+    return {"ok": True}
+
+
+# --- Sending health -----------------------------------------------------------------------
+
+@router.get("/sending-health")
+def sending_health(s: AdminDb):
+    since = day_start()
+    per_business = s.execute(
+        select(Business.id, Business.name, Business.daily_limit, Business.status,
+               func.count().filter(Send.status == "accepted", Send.finished_at >= since),
+               func.count().filter(Send.status == "queued"),
+               func.count().filter(Send.status == "accepted"), func.count().filter(Send.status == "failed"),
+               func.count().filter(Send.status == "unknown"), func.count().filter(Send.bounced_at.is_not(None)))
+        .join(Send, Send.business_id == Business.id).group_by(Business.id).order_by(Business.name)).all()
+    paused = s.execute(select(Batch, Business.name).join(Business, Business.id == Batch.business_id)
+                       .where(Batch.paused_reason != "").order_by(Batch.created_at)).all()
+    broken = s.execute(select(SmtpAccount, Business.name).join(Business, Business.id == SmtpAccount.business_id)
+                       .where(SmtpAccount.deleted_at.is_(None), or_(SmtpAccount.status == "failed",
+                              SmtpAccount.imap_status == "failed", SmtpAccount.paused_until > now()))).all()
+    names = ("id", "name", "daily_limit", "status", "today", "waiting", "accepted", "failed", "unknown", "bounced")
+    return {"businesses": [dict(zip(names, r)) for r in per_business],
+            "paused": [{"id": b.id, "business_id": b.business_id, "business": n, "size": b.size, "reason": b.paused_reason,
+                        "at": b.created_at} for b, n in paused],
+            "accounts": [{"id": a.id, "business_id": a.business_id, "business": n, "from_email": a.from_email,
+                          "status": a.status, "detail": a.status_detail or a.imap_detail, "pause_reason": a.pause_reason,
+                          "paused_until": a.paused_until} for a, n in broken]}
+
+
+@router.post("/batches/{id}/resume")
+def resume_batch(id: UUID, s: AdminDb):
+    b = find(s, Batch, id)
+    b.paused_reason, b.bounce_override = "", True
+    activity.record(s, "admin", "Paused batch resumed", f"{b.size} emails", b.business_id)
+    s.commit()
+    return {"ok": True}
+
+
+# --- Abuse reports and activity log -------------------------------------------------------
+
+@router.get("/abuse")
+def abuse(s: AdminDb, status: str = "open", p: int = 1):
+    query = (select(AbuseReport, Business.name, Invoice.number, Invoice.taken_down_at)
+             .outerjoin(Business, Business.id == AbuseReport.business_id)
+             .outerjoin(Invoice, Invoice.id == AbuseReport.invoice_id).order_by(AbuseReport.created_at.desc()))
+    if status in ("open", "closed"):
+        query = query.where(AbuseReport.status == status)
+    rows, more = page(s, query, p)
+    return {"more": more, "rows": [{
+        "id": r.id, "page_url": r.page_url, "reason": r.reason, "details": r.details, "reporter_email": r.reporter_email,
+        "status": r.status, "at": r.created_at, "business_id": r.business_id, "business": n, "invoice_id": r.invoice_id,
+        "invoice": num, "taken_down": down is not None} for r, n, num, down in rows]}
+
+
+@router.post("/abuse/{id}/close")
+def close_report(id: UUID, s: AdminDb):
+    r = find(s, AbuseReport, id)
+    r.status = "closed"
+    activity.record(s, "admin", "Abuse report closed", r.reason, r.business_id)
+    s.commit()
+    return {"ok": True}
+
+
+class TakeDown(BaseModel):
+    down: bool
+
+
+@router.post("/invoices/{id}/take-down")
+def take_down(id: UUID, data: TakeDown, s: AdminDb):
+    i = find(s, Invoice, id)
+    i.taken_down_at = now() if data.down else None
+    activity.record(s, "admin", "Page taken down" if data.down else "Page restored", f"Invoice {i.number}", i.business_id)
+    s.commit()
+    return {"ok": True}
+
+
+@router.get("/activity")
+def activity_log(s: AdminDb, p: int = 1):
+    rows, more = page(s, select(Activity, Business.name).outerjoin(Business, Business.id == Activity.business_id)
+                      .order_by(Activity.id.desc()), p)
+    return {"more": more, "rows": [{"id": a.id, "at": a.created_at, "actor": a.actor, "action": a.action,
+                                    "detail": a.detail, "business_id": a.business_id, "business": n} for a, n in rows]}

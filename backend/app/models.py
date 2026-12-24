@@ -1,0 +1,392 @@
+from datetime import date, datetime
+from decimal import Decimal
+from uuid import UUID, uuid4
+
+from sqlalchemy import (
+    BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, ForeignKeyConstraint, Identity,
+    Index, Integer, LargeBinary, Numeric, String, Text, UniqueConstraint, func, text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+TS = DateTime(timezone=True)
+
+
+class Base(DeclarativeBase):
+    type_annotation_map = {datetime: TS, dict: JSONB, list: JSONB, str: Text, Decimal: Numeric(14, 2)}
+
+
+def pk():
+    return mapped_column(primary_key=True, default=uuid4)
+
+
+def now_col():
+    return mapped_column(TS, server_default=func.now())
+
+
+def biz_fk(**kw):
+    return mapped_column(ForeignKey("businesses.id"), index=True, **kw)
+
+
+class Business(Base):
+    __tablename__ = "businesses"
+    id: Mapped[UUID] = pk()
+    name: Mapped[str]
+    contact_name: Mapped[str] = mapped_column(default="")
+    email: Mapped[str]
+    phone: Mapped[str] = mapped_column(default="")
+    address: Mapped[str] = mapped_column(default="")
+    upi_id: Mapped[str] = mapped_column(default="")
+    payment_link: Mapped[str] = mapped_column(default="")
+    logo: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    invoice_prefix: Mapped[str] = mapped_column(default="INV-")
+    next_invoice_number: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[str] = mapped_column(String(20), default="active")
+    daily_limit: Mapped[int]
+    created_at: Mapped[datetime] = now_col()
+    __table_args__ = (CheckConstraint("status in ('active','suspended')"),)
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[UUID] = pk()
+    business_id: Mapped[UUID] = mapped_column(ForeignKey("businesses.id"), unique=True)
+    email: Mapped[str] = mapped_column(unique=True)
+    password_hash: Mapped[str | None]
+    created_at: Mapped[datetime] = now_col()
+
+
+class Admin(Base):
+    __tablename__ = "admins"
+    id: Mapped[UUID] = pk()
+    # Version 1 has exactly one super admin; the constraint enforces it.
+    only_one: Mapped[bool] = mapped_column(Boolean, default=True, unique=True)
+    email: Mapped[str] = mapped_column(unique=True)
+    password_hash: Mapped[str | None]
+    totp_secret_enc: Mapped[str | None]
+    totp_confirmed: Mapped[bool] = mapped_column(default=False)
+    totp_last_step: Mapped[int] = mapped_column(BigInteger, default=0)
+    __table_args__ = (CheckConstraint("only_one"),)
+
+
+class AuthToken(Base):
+    __tablename__ = "auth_tokens"
+    token_hash: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
+    expires_at: Mapped[datetime]
+    used_at: Mapped[datetime | None]
+
+
+class LoginSession(Base):
+    __tablename__ = "sessions"
+    token_hash: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
+    two_step_done: Mapped[bool] = mapped_column(default=False)
+    expires_at: Mapped[datetime]
+    created_at: Mapped[datetime] = now_col()
+
+
+class Application(Base):
+    __tablename__ = "applications"
+    id: Mapped[UUID] = pk()
+    business_name: Mapped[str]
+    contact_name: Mapped[str]
+    email: Mapped[str]
+    phone: Mapped[str]
+    city: Mapped[str] = mapped_column(default="")
+    website: Mapped[str] = mapped_column(default="")
+    about: Mapped[str] = mapped_column(default="")
+    email_provider: Mapped[str] = mapped_column(default="")
+    plan_code: Mapped[str] = mapped_column(default="")
+    gst_registered: Mapped[bool]
+    status: Mapped[str] = mapped_column(String(20), default="new")
+    notes: Mapped[str] = mapped_column(default="")
+    business_id: Mapped[UUID | None] = mapped_column(ForeignKey("businesses.id"))
+    created_at: Mapped[datetime] = now_col()
+    __table_args__ = (CheckConstraint("status in ('new','contacted','approved','rejected')"),)
+
+
+class Payment(Base):
+    __tablename__ = "payments"
+    id: Mapped[UUID] = pk()
+    business_id: Mapped[UUID] = biz_fk()
+    kind: Mapped[str] = mapped_column(String(20))
+    plan_code: Mapped[str] = mapped_column(default="")
+    interval: Mapped[str] = mapped_column(String(10), default="")
+    amount: Mapped[Decimal]
+    paid_on: Mapped[date] = mapped_column(Date)
+    method: Mapped[str]
+    reference: Mapped[str]
+    note: Mapped[str] = mapped_column(default="")
+    created_at: Mapped[datetime] = now_col()
+    __table_args__ = (CheckConstraint("kind in ('plan','extra','smtp_setup')"), CheckConstraint("amount >= 0"))
+
+
+class Subscription(Base):
+    __tablename__ = "subscriptions"
+    id: Mapped[UUID] = pk()
+    business_id: Mapped[UUID] = biz_fk()
+    payment_id: Mapped[UUID] = mapped_column(ForeignKey("payments.id"))
+    plan_code: Mapped[str]
+    plan_name: Mapped[str]
+    monthly_emails: Mapped[int]
+    interval: Mapped[str] = mapped_column(String(10))
+    months: Mapped[int]
+    starts_at: Mapped[datetime]
+    ends_at: Mapped[datetime]
+
+
+class Allowance(Base):
+    """A block of emails: one plan month, or one extra pack."""
+    __tablename__ = "allowances"
+    id: Mapped[UUID] = pk()
+    business_id: Mapped[UUID] = biz_fk()
+    kind: Mapped[str] = mapped_column(String(10))
+    granted: Mapped[int]
+    subscription_id: Mapped[UUID | None] = mapped_column(ForeignKey("subscriptions.id"))
+    month_index: Mapped[int | None]
+    payment_id: Mapped[UUID | None] = mapped_column(ForeignKey("payments.id"))
+    valid_from: Mapped[datetime]
+    valid_to: Mapped[datetime | None]
+    warned_at: Mapped[datetime | None]
+    __table_args__ = (
+        CheckConstraint("kind in ('plan','extra')"),
+        UniqueConstraint("subscription_id", "month_index"),
+        UniqueConstraint("business_id", "id"),
+    )
+
+
+class LedgerEntry(Base):
+    """Append-only history. Balances are the sums of these rows. A database trigger blocks changes."""
+    __tablename__ = "ledger"
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    business_id: Mapped[UUID] = biz_fk()
+    allowance_id: Mapped[UUID]
+    kind: Mapped[str] = mapped_column(String(10))
+    available: Mapped[int]
+    held: Mapped[int]
+    used: Mapped[int]
+    send_id: Mapped[UUID | None]
+    note: Mapped[str] = mapped_column(default="")
+    created_at: Mapped[datetime] = now_col()
+    __table_args__ = (
+        ForeignKeyConstraint(["business_id", "allowance_id"], ["allowances.business_id", "allowances.id"]),
+        CheckConstraint("kind in ('grant','hold','deduct','release','expire')"),
+        # One hold and one outcome per send, whatever is retried.
+        Index("ledger_one_hold", "send_id", unique=True, postgresql_where=text("kind = 'hold'")),
+        Index("ledger_one_outcome", "send_id", unique=True, postgresql_where=text("kind in ('deduct','release')")),
+        Index("ledger_allowance", "allowance_id"),
+    )
+
+
+class SmtpAccount(Base):
+    __tablename__ = "smtp_accounts"
+    id: Mapped[UUID] = pk()
+    business_id: Mapped[UUID] = biz_fk()
+    label: Mapped[str]
+    from_name: Mapped[str]
+    from_email: Mapped[str]
+    host: Mapped[str]
+    port: Mapped[int]
+    security: Mapped[str] = mapped_column(String(10))
+    username: Mapped[str]
+    password_enc: Mapped[str]
+    daily_limit: Mapped[int]
+    status: Mapped[str] = mapped_column(String(10), default="untested")
+    status_detail: Mapped[str] = mapped_column(default="")
+    tested_at: Mapped[datetime | None]
+    spf: Mapped[str] = mapped_column(String(12), default="unchecked")
+    dkim: Mapped[str] = mapped_column(String(12), default="unchecked")
+    dmarc: Mapped[str] = mapped_column(String(12), default="unchecked")
+    checked_at: Mapped[datetime | None]
+    check_token: Mapped[str] = mapped_column(default="")
+    paused_until: Mapped[datetime | None]
+    pause_reason: Mapped[str] = mapped_column(default="")
+    imap_host: Mapped[str] = mapped_column(default="")
+    imap_port: Mapped[int] = mapped_column(default=993)
+    imap_username: Mapped[str] = mapped_column(default="")
+    imap_password_enc: Mapped[str] = mapped_column(default="")
+    imap_status: Mapped[str] = mapped_column(String(10), default="off")
+    imap_detail: Mapped[str] = mapped_column(default="")
+    imap_uidvalidity: Mapped[int] = mapped_column(BigInteger, default=0)
+    imap_last_uid: Mapped[int] = mapped_column(BigInteger, default=0)
+    deleted_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = now_col()
+    __table_args__ = (UniqueConstraint("business_id", "id"),)
+
+
+class Invoice(Base):
+    __tablename__ = "invoices"
+    id: Mapped[UUID] = pk()
+    business_id: Mapped[UUID] = biz_fk()
+    number: Mapped[str]
+    status: Mapped[str] = mapped_column(String(10), default="draft")
+    payment_status: Mapped[str] = mapped_column(String(10), default="unpaid")
+    paid_on: Mapped[date | None] = mapped_column(Date)
+    client_name: Mapped[str]
+    client_email: Mapped[str]
+    client_address: Mapped[str] = mapped_column(default="")
+    issue_date: Mapped[date] = mapped_column(Date)
+    due_date: Mapped[date | None] = mapped_column(Date)
+    notes: Mapped[str] = mapped_column(default="")
+    total: Mapped[Decimal]
+    public_token: Mapped[str] = mapped_column(unique=True)
+    taken_down_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = now_col()
+    items: Mapped[list["InvoiceItem"]] = relationship(
+        order_by="InvoiceItem.position", cascade="all, delete-orphan", lazy="selectin")
+    __table_args__ = (
+        UniqueConstraint("business_id", "number"),
+        UniqueConstraint("business_id", "id"),
+        CheckConstraint("status in ('draft','queued','sent','failed','unknown')"),
+        CheckConstraint("payment_status in ('unpaid','paid')"),
+        CheckConstraint("total >= 0"),
+    )
+
+
+class InvoiceItem(Base):
+    __tablename__ = "invoice_items"
+    id: Mapped[UUID] = pk()
+    business_id: Mapped[UUID] = biz_fk()
+    invoice_id: Mapped[UUID]
+    position: Mapped[int]
+    description: Mapped[str]
+    quantity: Mapped[Decimal] = mapped_column(Numeric(12, 3))
+    unit_price: Mapped[Decimal]
+    amount: Mapped[Decimal]
+    __table_args__ = (
+        ForeignKeyConstraint(["business_id", "invoice_id"], ["invoices.business_id", "invoices.id"], ondelete="CASCADE"),
+        Index("invoice_items_invoice", "invoice_id"),
+    )
+
+
+class InvoiceFile(Base):
+    """The exact PDF and details that were sent. Never changed after creation."""
+    __tablename__ = "invoice_files"
+    id: Mapped[UUID] = pk()
+    business_id: Mapped[UUID] = biz_fk()
+    invoice_id: Mapped[UUID]
+    sha256: Mapped[str]
+    snapshot: Mapped[dict]
+    pdf: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    created_at: Mapped[datetime] = now_col()
+    __table_args__ = (
+        ForeignKeyConstraint(["business_id", "invoice_id"], ["invoices.business_id", "invoices.id"], ondelete="CASCADE"),
+        UniqueConstraint("business_id", "id"),
+        Index("invoice_files_invoice", "invoice_id"),
+    )
+
+
+class Batch(Base):
+    __tablename__ = "batches"
+    id: Mapped[UUID] = pk()
+    business_id: Mapped[UUID] = biz_fk()
+    smtp_account_id: Mapped[UUID]
+    size: Mapped[int]
+    paused_reason: Mapped[str] = mapped_column(default="")
+    bounce_override: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = now_col()
+    __table_args__ = (
+        ForeignKeyConstraint(["business_id", "smtp_account_id"], ["smtp_accounts.business_id", "smtp_accounts.id"]),
+        UniqueConstraint("business_id", "id"),
+    )
+
+
+class Send(Base):
+    """One recipient. `accepted` means the SMTP server took it, not that it was delivered."""
+    __tablename__ = "sends"
+    id: Mapped[UUID] = pk()
+    business_id: Mapped[UUID] = biz_fk()
+    batch_id: Mapped[UUID]
+    smtp_account_id: Mapped[UUID]
+    invoice_id: Mapped[UUID]
+    file_id: Mapped[UUID]
+    to_email: Mapped[str]
+    status: Mapped[str] = mapped_column(String(10), default="queued")
+    attempts: Mapped[int] = mapped_column(default=0)
+    not_before: Mapped[datetime | None]
+    claimed_at: Mapped[datetime | None]
+    finished_at: Mapped[datetime | None]
+    server_code: Mapped[int | None]
+    server_response: Mapped[str] = mapped_column(default="")
+    message_id: Mapped[str] = mapped_column(unique=True)
+    rejected_address: Mapped[bool] = mapped_column(default=False)
+    bounced_at: Mapped[datetime | None]
+    bounce_kind: Mapped[str] = mapped_column(String(10), default="")
+    bounce_detail: Mapped[str] = mapped_column(default="")
+    created_at: Mapped[datetime] = now_col()
+    __table_args__ = (
+        ForeignKeyConstraint(["business_id", "batch_id"], ["batches.business_id", "batches.id"]),
+        ForeignKeyConstraint(["business_id", "smtp_account_id"], ["smtp_accounts.business_id", "smtp_accounts.id"]),
+        ForeignKeyConstraint(["business_id", "invoice_id"], ["invoices.business_id", "invoices.id"]),
+        ForeignKeyConstraint(["business_id", "file_id"], ["invoice_files.business_id", "invoice_files.id"]),
+        CheckConstraint("status in ('queued','sending','accepted','failed','unknown')"),
+        # An invoice cannot be queued twice at once, even from two browser tabs.
+        Index("sends_one_open", "invoice_id", unique=True,
+              postgresql_where=text("status in ('queued','sending','unknown')")),
+        Index("sends_queue", "smtp_account_id", "status", "created_at"),
+        Index("sends_day", "business_id", "claimed_at"),
+        Index("sends_batch", "batch_id"),
+    )
+
+
+class Suppression(Base):
+    __tablename__ = "suppressions"
+    id: Mapped[UUID] = pk()
+    business_id: Mapped[UUID] = biz_fk()
+    email: Mapped[str]
+    reason: Mapped[str] = mapped_column(String(12))
+    created_at: Mapped[datetime] = now_col()
+    __table_args__ = (UniqueConstraint("business_id", "email"), CheckConstraint("reason in ('hard_bounce','opt_out')"))
+
+
+class RequestKey(Base):
+    """Remembers the result of a button press, so a double-click or retry returns the first result."""
+    __tablename__ = "request_keys"
+    business_id: Mapped[UUID] = mapped_column(ForeignKey("businesses.id"), primary_key=True)
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    result: Mapped[dict]
+    created_at: Mapped[datetime] = now_col()
+
+
+class AbuseReport(Base):
+    __tablename__ = "abuse_reports"
+    id: Mapped[UUID] = pk()
+    page_url: Mapped[str]
+    invoice_id: Mapped[UUID | None] = mapped_column(ForeignKey("invoices.id", ondelete="SET NULL"))
+    business_id: Mapped[UUID | None] = mapped_column(ForeignKey("businesses.id"))
+    reason: Mapped[str]
+    details: Mapped[str] = mapped_column(default="")
+    reporter_email: Mapped[str] = mapped_column(default="")
+    status: Mapped[str] = mapped_column(String(10), default="open")
+    created_at: Mapped[datetime] = now_col()
+
+
+class Control(Base):
+    __tablename__ = "controls"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    stop_all: Mapped[bool] = mapped_column(default=False)
+    __table_args__ = (CheckConstraint("id = 1"),)
+
+
+class Activity(Base):
+    __tablename__ = "activity"
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    actor: Mapped[str] = mapped_column(String(20))
+    business_id: Mapped[UUID | None] = mapped_column(ForeignKey("businesses.id"))
+    action: Mapped[str]
+    detail: Mapped[str] = mapped_column(default="")
+    created_at: Mapped[datetime] = now_col()
+
+
+# Tables whose rows belong to one business, and the column that says which.
+TENANT_TABLES = {
+    "businesses": "id", "payments": "business_id", "subscriptions": "business_id", "allowances": "business_id",
+    "ledger": "business_id", "smtp_accounts": "business_id", "invoices": "business_id",
+    "invoice_items": "business_id", "invoice_files": "business_id", "batches": "business_id", "sends": "business_id",
+    "suppressions": "business_id", "request_keys": "business_id",
+}
+# Tables a customer session must never read.
+SYSTEM_TABLES = ["users", "admins", "auth_tokens", "sessions", "applications", "abuse_reports", "activity"]

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Invoice {{ inv.number }}</title>
+<style>
+@page { size: A4; margin: 18mm 17mm; @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 8pt "Noto Sans", sans-serif; color: #6b625d; } }
+body { font: 10pt/1.5 "Noto Sans", "Noto Sans Devanagari", sans-serif; color: #26201c; margin: 0; }
+.top { display: flex; justify-content: space-between; align-items: flex-start; }
+.logo { max-width: 46mm; max-height: 20mm; }
+h1 { font-size: 21pt; font-weight: 600; margin: 0; line-height: 1.1; text-align: right; }
+.num { text-align: right; color: #6b625d; margin: 1mm 0 0; }
+.biz { font-size: 13pt; font-weight: 600; margin: 0; }
+.addr { white-space: pre-line; color: #4a423d; margin: 1mm 0 0; }
+.meta { display: flex; gap: 14mm; margin: 10mm 0 8mm; }
+.meta div { max-width: 80mm; }
+.k { color: #6b625d; font-size: 8.5pt; margin: 0; }
+.v { margin: 0; font-weight: 600; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-weight: 600; font-size: 8.5pt; color: #6b625d; border-bottom: 1pt solid #26201c; padding: 2mm 0; }
+td { padding: 2.6mm 3mm 2.6mm 0; border-bottom: .5pt solid #d8d1cb; vertical-align: top; overflow-wrap: anywhere; }
+.r { text-align: right; white-space: nowrap; padding-right: 0; font-variant-numeric: tabular-nums; }
+th.r, td.r { padding-left: 5mm; }
+tr { break-inside: avoid; }
+.total { display: flex; justify-content: flex-end; gap: 12mm; font-size: 14pt; font-weight: 600; margin: 5mm 0 9mm; }
+.pay { display: flex; gap: 7mm; align-items: center; break-inside: avoid; border-top: .5pt solid #d8d1cb; padding-top: 6mm; }
+.pay img { width: 30mm; height: 30mm; }
+.pay p { margin: 0 0 1mm; overflow-wrap: anywhere; }
+.notes { margin-top: 7mm; white-space: pre-line; color: #4a423d; }
+</style></head><body>
+<div class="top">
+  <div>
+    {% if inv.business.logo %}<img class="logo" src="{{ inv.business.logo }}" alt="">{% endif %}
+    <p class="biz">{{ inv.business.name }}</p>
+    <p class="addr">{{ inv.business.address }}{% if inv.business.phone %}
+
+{{ inv.business.phone }}{% endif %}
+
+{{ inv.business.email }}</p>
+  </div>
+  <div><h1>Invoice</h1><p class="num">{{ inv.number }}</p></div>
+</div>
+<div class="meta">
+  <div><p class="k">Billed to</p><p class="v">{{ inv.client.name }}</p><p class="addr">{{ inv.client.address }}</p></div>
+  <div><p class="k">Issued</p><p class="v">{{ inv.issue_date|nice_date }}</p></div>
+  {% if inv.due_date %}<div><p class="k">Due</p><p class="v">{{ inv.due_date|nice_date }}</p></div>{% endif %}
+</div>
+<table>
+  <thead><tr><th>Description</th><th class="r">Quantity</th><th class="r">Price</th><th class="r">Amount</th></tr></thead>
+  <tbody>
+  {% for i in inv["items"] %}
+  <tr><td>{{ i.description }}</td><td class="r">{{ i.quantity|nice_qty }}</td><td class="r">{{ i.unit_price|money }}</td><td class="r">{{ i.amount|money }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<div class="total"><span>Total</span><span>{{ inv.total|money }}</span></div>
+{% if qr or inv.business.payment_link %}
+<div class="pay">
+  {% if qr %}<img src="{{ qr }}" alt="">{% endif %}
+  <div>
+    {% if qr %}<p><strong>Pay by UPI</strong></p><p>Scan the code, or pay to {{ inv.business.upi_id }}</p>{% endif %}
+    {% if inv.business.payment_link %}<p>Pay online: <a href="{{ inv.business.payment_link }}">{{ inv.business.payment_link }}</a></p>{% endif %}
+  </div>
+</div>
+{% endif %}
+{% if inv.notes %}<p class="notes">{{ inv.notes }}</p>{% endif %}
+</body></html>

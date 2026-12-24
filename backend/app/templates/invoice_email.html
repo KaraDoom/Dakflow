@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><body style="margin:0;padding:24px 12px;background:#f7f4f2;font-family:Arial,Helvetica,sans-serif;color:#26201c">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#fffdfb;border:1px solid #ddd6d1;border-radius:8px">
+<tr><td style="padding:28px">
+<p style="margin:0 0 20px;font-size:17px;font-weight:bold">{{ inv.business.name }}</p>
+<p style="margin:0 0 12px;font-size:16px;line-height:1.5">Hello {{ inv.client.name }},</p>
+<p style="margin:0 0 20px;font-size:16px;line-height:1.5">Here is invoice {{ inv.number }}{% if inv.due_date %}, due on {{ inv.due_date|nice_date }}{% endif %}.</p>
+<p style="margin:0 0 24px;font-size:28px;font-weight:bold">{{ inv.total|money }}</p>
+<p style="margin:0 0 24px"><a href="{{ url }}" style="display:inline-block;background:#26201c;color:#fffdfb;text-decoration:none;font-size:16px;padding:13px 22px;border-radius:8px">View and pay invoice</a></p>
+<p style="margin:0;font-size:14px;line-height:1.5;color:#6b625d">The PDF is attached. Questions? Contact {{ inv.business.name }} at {{ inv.business.email }}.</p>
+</td></tr></table>
+<p style="max-width:520px;margin:16px auto 0;font-size:12px;line-height:1.5;color:#6b625d">You received this because {{ inv.business.name }} sent you an invoice. <a href="{{ optout }}" style="color:#6b625d">Stop these emails</a></p>
+</td></tr></table></body></html>

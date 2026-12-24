@@ -1,0 +1,18 @@
+{% autoescape false %}
+Hello {{ inv.client.name }},
+
+{{ inv.business.name }} has sent you invoice {{ inv.number }} for {{ inv.total|money }}.
+{% if inv.due_date %}
+It is due on {{ inv.due_date|nice_date }}.
+{% endif %}
+
+View and pay the invoice:
+{{ url }}
+
+The PDF is attached.
+
+{{ inv.business.name }}
+{{ inv.business.email }}
+
+To stop emails from {{ inv.business.name }}: {{ optout }}
+{% endautoescape %}

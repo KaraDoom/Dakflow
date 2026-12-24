@@ -1,0 +1,141 @@
+import re
+from uuid import UUID
+
+from fastapi import APIRouter, Request, Response
+from pydantic import BaseModel, Field, HttpUrl
+from sqlalchemy import select
+
+from .. import activity
+from ..config import plan, plans, settings
+from ..db import system_session
+from ..errors import Problem
+from ..invoicing import Email
+from ..models import AbuseReport, Application, Business, Invoice, InvoiceFile, Send
+from ..render import pdf_name, qr_data_uri, upi_url
+from ..security import unsign
+from ..sender import suppress
+from ..tasks import system_email
+from .common import client_ip, rate_limit, start_task
+
+router = APIRouter(prefix="/public")
+
+
+@router.get("/site")
+def site():
+    c = settings()
+    return {"legal_name": c.legal_name, "legal_address": c.legal_address, "support_email": c.support_email,
+            "support_phone": c.support_phone, "plans": plans()}
+
+
+class ApplicationIn(BaseModel):
+    business_name: str = Field(min_length=1, max_length=200)
+    contact_name: str = Field(min_length=1, max_length=200)
+    email: Email
+    phone: str = Field(min_length=6, max_length=30)
+    city: str = Field(default="", max_length=100)
+    website: str = Field(default="", max_length=300)
+    about: str = Field(min_length=1, max_length=2000)
+    email_provider: str = Field(default="", max_length=100)
+    plan_code: str = Field(default="", max_length=30)
+    gst_registered: bool
+    company: str = Field(default="", max_length=200)  # hidden field that only bots fill in
+
+
+@router.post("/applications")
+def apply(data: ApplicationIn, request: Request):
+    rate_limit("apply", client_ip(request), 5, 3600)
+    if data.company:
+        return {"ok": True}
+    chosen = plan(data.plan_code)
+    values = data.model_dump(exclude={"company"}) | {"plan_code": chosen["code"] if chosen else ""}
+    with system_session() as s:
+        s.add(Application(**values))
+        activity.record(s, "visitor", "Application received", data.business_name)
+        s.commit()
+    start_task(system_email, settings().admin_notify_email, f"New application: {data.business_name}",
+               f"Business: {data.business_name}\nContact: {data.contact_name}\nEmail: {data.email}\n"
+               f"Phone: {data.phone}\nCity: {data.city}\nGST registered: {'yes' if data.gst_registered else 'no'}\n"
+               f"Plan: {chosen['name'] if chosen else 'not chosen'}\n\nReview it: {settings().public_url}/admin/applications\n")
+    return {"ok": True}
+
+
+def _shown_invoice(s, token: str) -> tuple[Invoice, InvoiceFile]:
+    """An invoice page exists once the invoice has been queued, and shows the latest sent file."""
+    inv = s.scalar(select(Invoice).where(Invoice.public_token == token))
+    if not inv or inv.taken_down_at:
+        raise Problem("This invoice is not available.", 404)
+    file = s.scalar(select(InvoiceFile).join(Send, Send.file_id == InvoiceFile.id)
+                    .where(Send.invoice_id == inv.id, Send.status != "failed").order_by(Send.created_at.desc()).limit(1))
+    if not file:
+        raise Problem("This invoice is not available.", 404)
+    return inv, file
+
+
+@router.get("/invoices/{token}")
+def invoice(token: str, request: Request):
+    rate_limit("invoice", client_ip(request), 120, 60)
+    with system_session() as s:
+        inv, file = _shown_invoice(s, token)
+        upi = upi_url(file.snapshot)
+        return {**file.snapshot, "paid": inv.payment_status == "paid", "upi_url": upi, "upi_qr": qr_data_uri(upi)}
+
+
+@router.get("/invoices/{token}/pdf")
+def invoice_pdf(token: str, request: Request):
+    rate_limit("invoice", client_ip(request), 120, 60)
+    with system_session() as s:
+        inv, file = _shown_invoice(s, token)
+        return Response(file.pdf, media_type="application/pdf",
+                        headers={"Content-Disposition": f'inline; filename="{pdf_name(inv.number)}"'})
+
+
+def _opt_out_send(s, token: str) -> Send:
+    value = unsign("optout", token)
+    send = s.get(Send, UUID(value)) if value else None
+    if not send:
+        raise Problem("This link is not valid.", 404)
+    return send
+
+
+@router.get("/opt-out/{token}")
+def opt_out_page(token: str):
+    with system_session() as s:
+        send = _opt_out_send(s, token)
+        return {"email": send.to_email, "business": s.get_one(Business, send.business_id).name}
+
+
+@router.post("/opt-out/{token}")
+def opt_out(token: str):
+    """Also called directly by mail apps (one-click unsubscribe)."""
+    with system_session() as s:
+        send = _opt_out_send(s, token)
+        suppress(s, send.business_id, send.to_email, "opt_out")
+        activity.record(s, "visitor", "Opted out of emails", "", send.business_id)
+        s.commit()
+    return {"ok": True}
+
+
+class AbuseIn(BaseModel):
+    page_url: HttpUrl
+    reason: str = Field(pattern="^(scam|not_mine|spam|offensive|other)$")
+    details: str = Field(default="", max_length=3000)
+    reporter_email: Email | None = None
+
+
+@router.post("/abuse")
+def abuse(data: AbuseIn, request: Request):
+    rate_limit("abuse", client_ip(request), 10, 3600)
+    url = str(data.page_url)
+    if not url.startswith(settings().public_url + "/"):
+        raise Problem("Paste the full address of a DakFlow page.", field="page_url")
+    with system_session() as s:
+        found = re.search(r"/i/([\w-]+)", url)
+        inv = s.scalar(select(Invoice).where(Invoice.public_token == found[1])) if found else None
+        s.add(AbuseReport(page_url=url[:500], reason=data.reason, details=data.details,
+                          reporter_email=data.reporter_email or "", invoice_id=inv.id if inv else None,
+                          business_id=inv.business_id if inv else None))
+        activity.record(s, "visitor", "Abuse reported", data.reason, inv.business_id if inv else None)
+        s.commit()
+    start_task(system_email, settings().admin_notify_email, "New abuse report",
+               f"Reason: {data.reason}\nPage: {url}\n\nReview it: {settings().public_url}/admin/abuse\n")
+    return {"ok": True}

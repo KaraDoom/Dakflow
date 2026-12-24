@@ -1,0 +1,527 @@
+import csv as csvlib
+import imaplib
+import io
+import re
+import secrets
+import smtplib
+from datetime import date
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, File, Query, Response, UploadFile
+from PIL import Image, UnidentifiedImageError
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import func, or_, select
+
+from .. import activity, bounces, domaincheck, invoicing, ledger, sender
+from ..config import settings
+from ..errors import Problem
+from ..invoicing import Email, InvoiceIn
+from ..models import (Batch, Business, Invoice, InvoiceFile, LedgerEntry, Payment, Send, SmtpAccount,
+                      Suppression)
+from ..net import IMAP_PORTS, SMTP_PORTS
+from ..render import invoice_url, make_file, pdf_name
+from ..security import encrypt
+from ..tasks import send_account
+from ..timeutil import now, today
+from .common import BusinessId, TenantDb, find, page, rate_limit, start_task, usage_of
+
+router = APIRouter()
+Key = Annotated[str, Field(min_length=8, max_length=80)]
+
+
+# --- Dashboard, usage, settings -----------------------------------------------------------
+
+@router.get("/dashboard")
+def dashboard(s: TenantDb, business_id: BusinessId):
+    usage = usage_of(s, business_id)
+    biz = s.get_one(Business, business_id)
+    unpaid, unpaid_total = s.execute(select(func.count(), func.coalesce(func.sum(Invoice.total), 0)).where(
+        Invoice.status == "sent", Invoice.payment_status == "unpaid")).one()
+    counts = dict(s.execute(select(Invoice.status, func.count()).group_by(Invoice.status)).all())
+    accounts = s.scalars(select(SmtpAccount).where(SmtpAccount.deleted_at.is_(None))).all()
+    paused = s.scalar(select(func.count()).select_from(Batch).where(Batch.paused_reason != ""))
+    recent = s.scalars(select(Invoice).order_by(Invoice.created_at.desc()).limit(6)).all()
+    return {
+        "usage": usage, "unpaid": unpaid, "unpaid_total": f"{unpaid_total:.2f}", "counts": counts,
+        "smtp_ready": any(a.status == "ok" for a in accounts), "smtp_count": len(accounts),
+        "smtp_problem": next((a.label for a in accounts if a.status == "failed"), None),
+        "paused_batches": paused, "details_ready": bool(biz.address and (biz.upi_id or biz.payment_link)),
+        "daily_limit": biz.daily_limit, "sent_today": sender.sent_today(s, Send.business_id, business_id),
+        "recent": [_invoice_row(i) for i in recent],
+    }
+
+
+@router.get("/usage")
+def usage(s: TenantDb, business_id: BusinessId, p: int = 1):
+    summary = usage_of(s, business_id)
+    rows, more = page(s, select(LedgerEntry, Invoice.number).outerjoin(Send, Send.id == LedgerEntry.send_id)
+                      .outerjoin(Invoice, Invoice.id == Send.invoice_id).order_by(LedgerEntry.id.desc()), p)
+    payments = s.scalars(select(Payment).order_by(Payment.created_at.desc()).limit(24)).all()
+    return {"usage": summary, "more": more,
+            "history": [{"id": e.id, "at": e.created_at, "kind": e.kind, "available": e.available, "held": e.held,
+                         "used": e.used, "note": e.note, "invoice": number} for e, number in rows],
+            "payments": [{"id": x.id, "kind": x.kind, "plan": x.plan_code, "interval": x.interval, "amount": x.amount,
+                          "paid_on": x.paid_on, "method": x.method, "reference": x.reference} for x in payments]}
+
+
+class SettingsIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    email: Email
+    phone: str = Field(default="", max_length=30)
+    address: str = Field(default="", max_length=600)
+    upi_id: str = Field(default="", max_length=100)
+    payment_link: str = Field(default="", max_length=500)
+    invoice_prefix: str = Field(default="", max_length=12, pattern=r"^[A-Za-z0-9/_-]*$")
+    next_invoice_number: int = Field(ge=1, le=99_999_999)
+
+    @field_validator("upi_id")
+    @classmethod
+    def upi(cls, v):
+        v = v.strip()
+        if v and not re.fullmatch(r"[A-Za-z0-9._-]{2,64}@[A-Za-z][A-Za-z0-9.-]{1,63}", v):
+            raise ValueError("The UPI ID should look like name@bank")
+        return v
+
+    @field_validator("payment_link")
+    @classmethod
+    def link(cls, v):
+        v = v.strip()
+        if v and not re.fullmatch(r"https://[^\s/]+\.[^\s]+", v):
+            raise ValueError("The payment link must start with https://")
+        return v
+
+
+@router.get("/settings")
+def get_settings(s: TenantDb, business_id: BusinessId):
+    biz = s.get_one(Business, business_id)
+    return {k: getattr(biz, k) for k in SettingsIn.model_fields} | {
+        "has_logo": s.scalar(select(Business.logo.is_not(None)).where(Business.id == business_id))}
+
+
+@router.put("/settings")
+def save_settings(data: SettingsIn, s: TenantDb, business_id: BusinessId):
+    biz = ledger.lock_business(s, business_id)
+    for k, v in data.model_dump().items():
+        setattr(biz, k, v.strip() if isinstance(v, str) else v)
+    activity.record(s, "customer", "Business settings changed", "", business_id)
+    s.commit()
+    return {"ok": True}
+
+
+@router.post("/settings/logo")
+def upload_logo(s: TenantDb, business_id: BusinessId, file: Annotated[UploadFile, File()]):
+    raw = file.file.read(2 * 1024 * 1024 + 1)
+    if len(raw) > 2 * 1024 * 1024:
+        raise Problem("The logo must be smaller than 2 MB.")
+    try:
+        with Image.open(io.BytesIO(raw), formats=["PNG", "JPEG", "WEBP"]) as image:
+            if image.width * image.height > 25_000_000:
+                raise Problem("The logo is too large. Use a picture up to 5000 pixels wide.")
+            image = image.convert("RGBA")
+            image.thumbnail((480, 240))
+            out = io.BytesIO()
+            image.save(out, "PNG")  # saving again removes anything hidden in the file
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        raise Problem("Use a PNG, JPG or WebP picture.")
+    s.get_one(Business, business_id).logo = out.getvalue()
+    s.commit()
+    return {"ok": True}
+
+
+@router.delete("/settings/logo")
+def delete_logo(s: TenantDb, business_id: BusinessId):
+    s.get_one(Business, business_id).logo = None
+    s.commit()
+    return {"ok": True}
+
+
+@router.get("/settings/logo")
+def logo(s: TenantDb, business_id: BusinessId):
+    data = s.scalar(select(Business.logo).where(Business.id == business_id))
+    if not data:
+        raise Problem("No logo.", 404)
+    return Response(data, media_type="image/png")
+
+
+# --- SMTP accounts ------------------------------------------------------------------------
+
+class SmtpIn(BaseModel):
+    label: str = Field(min_length=1, max_length=80)
+    from_name: str = Field(min_length=1, max_length=120)
+    from_email: Email
+    host: str = Field(min_length=3, max_length=253)
+    port: int = Field(ge=1, le=65535)
+    security: Literal["ssl", "starttls", "none"]
+    username: str = Field(default="", max_length=320)
+    password: str = Field(default="", max_length=500)  # empty keeps the saved one
+    daily_limit: int = Field(ge=1, le=100_000)
+    imap_host: str = Field(default="", max_length=253)
+    imap_port: int = Field(default=993, ge=1, le=65535)
+    imap_username: str = Field(default="", max_length=320)
+    imap_password: str = Field(default="", max_length=500)
+
+    @field_validator("from_name", "label")
+    @classmethod
+    def one_line(cls, v):
+        return " ".join(v.split())
+
+
+def _smtp_row(s, a: SmtpAccount) -> dict:
+    """Passwords are never part of this."""
+    keys = ("id", "label", "from_name", "from_email", "host", "port", "security", "username", "daily_limit", "status",
+            "status_detail", "tested_at", "spf", "dkim", "dmarc", "checked_at", "pause_reason", "imap_host",
+            "imap_port", "imap_username", "imap_status", "imap_detail")
+    return {k: getattr(a, k) for k in keys} | {
+        "paused_until": a.paused_until if a.paused_until and a.paused_until > now() else None,
+        "sent_today": sender.sent_today(s, Send.smtp_account_id, a.id),
+        "waiting": s.scalar(select(func.count()).select_from(Send).where(
+            Send.smtp_account_id == a.id, Send.status == "queued"))}
+
+
+def _account(s, id: UUID) -> SmtpAccount:
+    return find(s, SmtpAccount, id, deleted_at=None)
+
+
+@router.get("/smtp")
+def smtp_list(s: TenantDb):
+    rows = s.scalars(select(SmtpAccount).where(SmtpAccount.deleted_at.is_(None)).order_by(SmtpAccount.created_at))
+    return [_smtp_row(s, a) for a in rows]
+
+
+def _apply_smtp(a: SmtpAccount, d: SmtpIn) -> None:
+
+    local = settings().allow_private_smtp
+    if not local and d.port not in SMTP_PORTS:
+        raise Problem("Use port 465, 587 or 2525.", field="port")
+    if not local and d.security == "none":
+        raise Problem("Choose SSL or STARTTLS.", field="security")
+    if d.imap_host and not local and d.imap_port not in IMAP_PORTS:
+        raise Problem("Use port 993 for the bounce inbox.", field="imap_port")
+    moved = a.host is not None and (a.host, a.port, a.username) != (d.host.strip(), d.port, d.username.strip())
+    if moved and not d.password and a.password_enc:
+        # Otherwise a saved password could be sent to a different server.
+        raise Problem("Enter the password again, because the server or username changed.", field="password")
+    imap_moved = (a.imap_host or "", a.imap_username or "") != (d.imap_host.strip(), d.imap_username.strip())
+    if d.imap_host and not d.imap_password and (imap_moved or not a.imap_password_enc):
+        raise Problem("Enter the inbox password.", field="imap_password")
+    for k in ("label", "from_name", "from_email", "port", "security", "daily_limit", "imap_port"):
+        setattr(a, k, getattr(d, k))
+    a.host, a.username = d.host.strip(), d.username.strip()
+    a.imap_host, a.imap_username = d.imap_host.strip(), d.imap_username.strip()
+    if d.password:
+        a.password_enc = encrypt(d.password)
+    if not a.password_enc:
+        a.password_enc = encrypt("")
+    if d.imap_password:
+        a.imap_password_enc = encrypt(d.imap_password)
+    if imap_moved:
+        a.imap_uidvalidity = a.imap_last_uid = 0
+    if not a.imap_host:
+        a.imap_password_enc = ""
+    a.imap_status = "untested" if a.imap_host else "off"
+    a.imap_detail = ""
+    a.status, a.status_detail, a.paused_until, a.pause_reason = "untested", "", None, ""
+    a.spf = a.dkim = a.dmarc = "unchecked"
+
+
+@router.post("/smtp")
+def smtp_create(data: SmtpIn, s: TenantDb, business_id: BusinessId):
+    if s.scalar(select(func.count()).select_from(SmtpAccount).where(SmtpAccount.deleted_at.is_(None))) >= 10:
+        raise Problem("You can connect up to 10 email accounts.")
+    if data.username and not data.password:
+        raise Problem("Enter the password.", field="password")
+    a = SmtpAccount(business_id=business_id)
+    _apply_smtp(a, data)
+    s.add(a)
+    activity.record(s, "customer", "Email account added", data.from_email, business_id)
+    s.commit()
+    return {"id": a.id}
+
+
+@router.put("/smtp/{id}")
+def smtp_update(id: UUID, data: SmtpIn, s: TenantDb, business_id: BusinessId):
+    _apply_smtp(_account(s, id), data)
+    activity.record(s, "customer", "Email account changed", data.from_email, business_id)
+    s.commit()
+    return {"ok": True}
+
+
+@router.delete("/smtp/{id}")
+def smtp_delete(id: UUID, s: TenantDb, business_id: BusinessId):
+    ledger.lock_business(s, business_id)
+    a = _account(s, id)
+    if s.scalar(select(func.count()).select_from(Send).where(
+            Send.smtp_account_id == id, Send.status.in_(["queued", "sending"]))):
+        raise Problem("Emails are still waiting on this account. Cancel them first.", 409)
+    a.deleted_at, a.password_enc, a.imap_password_enc = now(), "", ""
+    activity.record(s, "customer", "Email account removed", a.from_email, business_id)
+    s.commit()
+    return {"ok": True}
+
+
+@router.post("/smtp/{id}/test")
+def smtp_test(id: UUID, s: TenantDb, business_id: BusinessId):
+    """Sign in to the server, check the domain records, and try the bounce inbox if there is one."""
+    rate_limit("smtp-test", str(business_id), 20, 900)
+    a = _account(s, id)
+    a.tested_at = now()
+    try:
+        server = sender.connect(a)
+        try:
+            a.check_token = secrets.token_hex(12)
+            a.dkim = domaincheck.send_probe(server, a)
+        finally:
+            server.close()
+        a.status, a.status_detail, a.paused_until, a.pause_reason = "ok", "", None, ""
+    except smtplib.SMTPAuthenticationError as e:
+        a.status = "failed"
+        a.status_detail = ("The server refused the username or password. Gmail and some others need an app password. "
+                           f"Server said: {sender._text(e.smtp_error)}")
+    except Problem as e:
+        a.status, a.status_detail = "failed", e.message
+    except (OSError, smtplib.SMTPException) as e:
+        a.status, a.status_detail = "failed", f"Could not connect. Check the server name, port and security. ({sender._text(e)})"
+    a.spf, a.dmarc = domaincheck.check_dns(a.from_email.split("@")[1])
+    a.checked_at = now()
+    if a.imap_host:
+        try:
+            bounces.open_inbox(a).logout()
+            a.imap_status, a.imap_detail = "ok", ""
+        except (OSError, imaplib.IMAP4.error, Problem) as e:
+            a.imap_status, a.imap_detail = "failed", str(e)[:300]
+    s.commit()
+    if a.status == "ok":
+        start_task(send_account, str(a.id))
+    return _smtp_row(s, a)
+
+
+# --- Invoices -----------------------------------------------------------------------------
+
+def _invoice_row(i: Invoice) -> dict:
+    return {"id": i.id, "number": i.number, "status": i.status, "payment_status": i.payment_status,
+            "client_name": i.client_name, "client_email": i.client_email, "issue_date": i.issue_date,
+            "due_date": i.due_date, "total": i.total, "taken_down": i.taken_down_at is not None}
+
+
+@router.get("/invoices")
+def invoice_list(s: TenantDb, q: str = "", status: str = "", p: int = 1):
+    query = select(Invoice).order_by(Invoice.created_at.desc(), Invoice.number.desc())
+    if status in ("draft", "queued", "sent", "failed", "unknown"):
+        query = query.where(Invoice.status == status)
+    elif status == "paid":
+        query = query.where(Invoice.payment_status == "paid")
+    elif status == "unpaid":
+        query = query.where(Invoice.payment_status == "unpaid", Invoice.status != "draft")
+    if q.strip():
+        term = "%" + re.sub(r"([%_\\])", r"\\\1", q.strip()) + "%"
+        query = query.where(or_(Invoice.number.ilike(term), Invoice.client_name.ilike(term), Invoice.client_email.ilike(term)))
+    rows, more = page(s, query, p)
+    return {"rows": [_invoice_row(i) for i, in rows], "more": more}
+
+
+class CreateInvoice(BaseModel):
+    key: Key
+    invoice: InvoiceIn
+
+
+@router.post("/invoices")
+def invoice_create(data: CreateInvoice, s: TenantDb, business_id: BusinessId):
+    result = invoicing.once(s, business_id, data.key, lambda: {
+        "id": str(invoicing.create(s, s.get_one(Business, business_id), data.invoice).id)})
+    s.commit()
+    return result
+
+
+def _send_row(x: Send, number: str | None = None) -> dict:
+    return {"id": x.id, "batch_id": x.batch_id, "invoice_id": x.invoice_id, "number": number, "to": x.to_email,
+            "status": x.status, "code": x.server_code, "response": x.server_response, "attempts": x.attempts,
+            "not_before": x.not_before if x.status == "queued" else None,
+            "at": x.finished_at or x.claimed_at or x.created_at, "bounced_at": x.bounced_at,
+            "bounce_kind": x.bounce_kind, "bounce_detail": x.bounce_detail}
+
+
+@router.get("/invoices/{id}")
+def invoice_get(id: UUID, s: TenantDb):
+    i = find(s, Invoice, id)
+    sends = s.scalars(select(Send).where(Send.invoice_id == id).order_by(Send.created_at.desc())).all()
+    return _invoice_row(i) | {
+        "client_address": i.client_address, "notes": i.notes, "paid_on": i.paid_on,
+        "items": [{"description": x.description, "quantity": x.quantity, "unit_price": x.unit_price,
+                   "amount": x.amount} for x in i.items],
+        "url": invoice_url(i) if any(x.status != "failed" for x in sends) and not i.taken_down_at else None,
+        "sends": [_send_row(x, i.number) for x in sends],
+        "can_edit": i.status in ("draft", "failed") and all(x.status == "failed" for x in sends),
+        "can_delete": not sends,
+        "blocked": s.scalar(select(Suppression.reason).where(Suppression.email == i.client_email))}
+
+
+@router.put("/invoices/{id}")
+def invoice_update(id: UUID, data: InvoiceIn, s: TenantDb, business_id: BusinessId):
+    ledger.lock_business(s, business_id)
+    invoicing.update(s, find(s, Invoice, id), data)
+    s.commit()
+    return {"ok": True}
+
+
+@router.delete("/invoices/{id}")
+def invoice_delete(id: UUID, s: TenantDb, business_id: BusinessId):
+    ledger.lock_business(s, business_id)
+    invoicing.delete(s, find(s, Invoice, id))
+    s.commit()
+    return {"ok": True}
+
+
+@router.get("/invoices/{id}/pdf")
+def invoice_pdf(id: UUID, s: TenantDb, business_id: BusinessId):
+    """The exact file that was sent. For a draft, a preview made now."""
+    inv = find(s, Invoice, id)
+    file = s.scalar(select(InvoiceFile).join(Send, Send.file_id == InvoiceFile.id).where(
+        Send.invoice_id == id, Send.status != "failed").order_by(Send.created_at.desc()).limit(1))
+    data = file.pdf if file else make_file(s.get_one(Business, business_id), inv).pdf
+    return Response(data, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{pdf_name(inv.number)}"'})
+
+
+class Paid(BaseModel):
+    paid: bool
+    paid_on: date | None = None
+
+
+@router.post("/invoices/{id}/paid")
+def invoice_paid(id: UUID, data: Paid, s: TenantDb):
+    i = find(s, Invoice, id)
+    i.payment_status = "paid" if data.paid else "unpaid"
+    i.paid_on = (data.paid_on or today()) if data.paid else None
+    s.commit()
+    return {"ok": True}
+
+
+class SendIn(BaseModel):
+    key: Key
+    smtp_account_id: UUID
+    invoice_ids: list[UUID] = Field(min_length=1, max_length=500)
+
+
+@router.post("/invoices/send")
+def invoice_send(data: SendIn, s: TenantDb, business_id: BusinessId):
+    def make():
+        batch = invoicing.queue(s, s.get_one(Business, business_id), _account(s, data.smtp_account_id), data.invoice_ids)
+        activity.record(s, "customer", "Emails queued", f"{batch.size} invoices", business_id)
+        return {"batch_id": str(batch.id), "queued": batch.size}
+    result = invoicing.once(s, business_id, data.key, make)
+    s.commit()
+    start_task(send_account, str(data.smtp_account_id))
+    return result
+
+
+# --- CSV upload ---------------------------------------------------------------------------
+
+@router.get("/csv/sample")
+def csv_sample():
+    out = io.StringIO()
+    w = csvlib.writer(out)
+    w.writerow(["Client name", "Client email", "Client address", "Description", "Quantity", "Price", "Invoice date", "Due date", "Notes"])
+    w.writerow(["Example Client", "client@example.com", "Pune", "Website design", "1", "15000", "01/01/2027", "15/01/2027", "Thank you"])
+    return Response("\ufeff" + out.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="dakflow-sample.csv"'})
+
+
+@router.post("/csv/read")
+def csv_read(_: BusinessId, file: Annotated[UploadFile, File()]):
+    raw = file.file.read(1024 * 1024 + 1)
+    if len(raw) > 1024 * 1024:
+        raise Problem("The file must be smaller than 1 MB.")
+    content = invoicing.decode_csv(raw)
+    headers, rows = invoicing.read_csv(content)
+    return {"content": content, "headers": headers, "rows": len(rows), "sample": rows[:3],
+            "mapping": invoicing.guess_mapping(headers),
+            "fields": [{"name": k, "label": v[0], "required": v[1]} for k, v in invoicing.FIELDS.items()]}
+
+
+class CsvIn(BaseModel):
+    content: str = Field(max_length=1_200_000)
+    mapping: dict[str, str]
+
+
+class CsvCreate(CsvIn):
+    key: Key
+    skip_errors: bool = False
+
+
+@router.post("/csv/preview")
+def csv_preview(data: CsvIn, s: TenantDb):
+    rows = invoicing.preview(data.content, data.mapping)
+    good = [r["data"] for r in rows if r["data"]]
+    blocked = set(s.scalars(select(Suppression.email).where(Suppression.email.in_({d.client_email for d in good}))))
+    return {"total": f"{sum(sum(i.amount for i in d.items) for d in good):.2f}",
+            "rows": [{"row": r["row"], "errors": r["errors"]} | ({
+                "client_name": d.client_name, "client_email": d.client_email, "description": d.items[0].description,
+                "issue_date": d.issue_date, "due_date": d.due_date, "total": f"{d.items[0].amount:.2f}",
+                "blocked": d.client_email in blocked} if (d := r["data"]) else {}) for r in rows]}
+
+
+@router.post("/csv/create")
+def csv_create(data: CsvCreate, s: TenantDb, business_id: BusinessId):
+    rows = invoicing.preview(data.content, data.mapping)
+    good = [r["data"] for r in rows if r["data"]]
+    if len(good) < len(rows) and not data.skip_errors:
+        raise Problem("Some rows have errors. Fix them, or choose to skip them.")
+    if not good:
+        raise Problem("No row can be used.")
+
+    def make():
+        biz = s.get_one(Business, business_id)
+        return {"ids": [str(invoicing.create(s, biz, d).id) for d in good]}
+    result = invoicing.once(s, business_id, data.key, make)
+    s.commit()
+    return result
+
+
+# --- Email activity -----------------------------------------------------------------------
+
+@router.get("/emails")
+def emails(s: TenantDb, status: Annotated[str, Query(max_length=10)] = "", p: int = 1):
+    query = select(Send, Invoice.number).join(Invoice, Invoice.id == Send.invoice_id).order_by(Send.created_at.desc())
+    if status == "bounced":
+        query = query.where(Send.bounced_at.is_not(None))
+    elif status:
+        query = query.where(Send.status == status)
+    rows, more = page(s, query, p)
+    open_batches = s.execute(
+        select(Batch, func.count().filter(Send.status == "queued"), func.count().filter(Send.status == "accepted"),
+               SmtpAccount.label)
+        .join(Send, Send.batch_id == Batch.id).join(SmtpAccount, SmtpAccount.id == Batch.smtp_account_id)
+        .group_by(Batch.id, SmtpAccount.label).having(func.count().filter(Send.status == "queued") > 0)
+        .order_by(Batch.created_at)).all()
+    return {"rows": [_send_row(x, n) for x, n in rows], "more": more,
+            "batches": [{"id": b.id, "size": b.size, "waiting": w, "accepted": a, "account": label,
+                         "paused": b.paused_reason, "at": b.created_at} for b, w, a, label in open_batches]}
+
+
+@router.post("/batches/{id}/cancel")
+def cancel_batch(id: UUID, s: TenantDb, business_id: BusinessId):
+    """Stops emails that have not started. Held emails go back to the balance."""
+    ledger.lock_business(s, business_id)
+    find(s, Batch, id)
+    waiting = s.scalars(select(Send).where(Send.batch_id == id, Send.status == "queued").with_for_update()).all()
+    for x in waiting:
+        sender.finish(s, x, "failed", response="Cancelled by you")
+    activity.record(s, "customer", "Batch cancelled", f"{len(waiting)} emails", business_id)
+    s.commit()
+    return {"cancelled": len(waiting)}
+
+
+class Resolve(BaseModel):
+    was_sent: bool
+
+
+@router.post("/emails/{id}/resolve")
+def resolve(id: UUID, data: Resolve, s: TenantDb, business_id: BusinessId):
+    ledger.lock_business(s, business_id)
+    x = find(s, Send, id)
+    s.refresh(x)
+    sender.resolve_unknown(s, x, data.was_sent)
+    activity.record(s, "customer", "Unclear email resolved", "sent" if data.was_sent else "not sent", business_id)
+    s.commit()
+    return {"ok": True}

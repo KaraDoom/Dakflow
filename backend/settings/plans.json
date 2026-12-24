@@ -1,0 +1,18 @@
+{
+  "currency": "INR",
+  "plans": [
+    {"code": "starter", "name": "Starter", "monthly_price": "249.00", "monthly_emails": 1000},
+    {"code": "growth", "name": "Growth", "monthly_price": "599.00", "monthly_emails": 3000},
+    {"code": "business", "name": "Business", "monthly_price": "1199.00", "monthly_emails": 8000}
+  ],
+  "yearly_months_charged": 10,
+  "extra": {"price": "149.00", "emails": 500},
+  "smtp_setup_price": "2999.00",
+  "limits": {
+    "new_account_daily_emails": 50,
+    "warn_percent": 80,
+    "bounce_pause_percent": 5,
+    "bounce_min_accepted": 40,
+    "csv_max_rows": 500
+  }
+}
