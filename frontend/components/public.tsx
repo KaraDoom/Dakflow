@@ -1,9 +1,9 @@
 import Link from "next/link";
 
 /** The frame around pages that a customer's clients and guests see. */
-export function PublicFrame({ page, children }: { page: string; children: React.ReactNode }) {
-  return <><main className="container pub" style={{ maxWidth: 820 }}>{children}</main>
-    <footer className="foot noprint"><div className="container foot__in" style={{ maxWidth: 820 }}><p className="small muted">Made with <Link href="/">DakFlow</Link></p>
+export function PublicFrame({ page, wide, children }: { page: string; wide?: boolean; children: React.ReactNode }) {
+  return <><main className="container pub" style={{ maxWidth: wide ? 1040 : 820 }}>{children}</main>
+    <footer className="foot noprint"><div className="container foot__in" style={{ maxWidth: wide ? 1040 : 820 }}><p className="small muted">Made with <Link href="/">DakFlow</Link></p>
       <p className="small"><Link href={`/report?page=${encodeURIComponent(page)}`}>Report abuse</Link></p></div></footer></>;
 }
 export function Gone({ what }: { what: string }) {

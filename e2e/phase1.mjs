@@ -49,7 +49,7 @@ await me.getByRole("heading", { name: "Set up DakFlow" }).waitFor(); await shot(
 await me.getByRole("link", { name: "Open settings" }).click();
 await me.getByLabel("Address").fill("12 MG Road\nPune 411001"); await me.getByLabel("UPI ID").fill("meera@upi");
 await me.getByRole("button", { name: "Save settings" }).click(); await me.getByText("Saved.").waitFor(); await shot(me, "settings");
-await me.getByRole("link", { name: "Email accounts" }).click(); await me.getByRole("link", { name: "Connect account" }).click();
+await me.getByRole("link", { name: "Accounts", exact: true }).click(); await me.getByRole("link", { name: "Connect account" }).click();
 await me.getByLabel("Name for this account").fill("Main"); await me.getByLabel("From name").fill("Meera Foods"); await me.getByLabel("From email").fill(`billing-${id}@example.com`);
 await me.getByLabel("Server", { exact: true }).fill("localhost"); await me.getByLabel("Port").fill("1025"); await shot(me, "smtp-form");
 // Mailpit has no encryption. The form does not offer that, so the test sets it through the same API.

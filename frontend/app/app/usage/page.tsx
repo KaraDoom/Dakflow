@@ -19,7 +19,7 @@ export default function Usage() {
     </div>
     <section className="section"><h2>History</h2>
       {d.history.length ? <><Table caption="Email history" rows={d.history} columns={[
-        { label: "What", main: true, cell: (r: any) => <>{KINDS[r.kind]}{(r.invoice || r.note) && <span className="sub">{r.invoice ? `Invoice ${r.invoice}` : r.note}</span>}</> },
+        { label: "What", main: true, cell: (r: any) => <>{KINDS[r.kind]}{(r.about || r.note) && <span className="sub">{r.about || r.note}</span>}</> },
         { label: "When", cell: (r: any) => dateTime(r.at) }, { label: "Balance change", right: true, cell: (r: any) => <span className="fig">{signed(r.available)}</span> }]} /><Pager more={d.more} /></>
         : <Empty title="Nothing yet" />}</section>
     <section className="section"><h2>Payments</h2>

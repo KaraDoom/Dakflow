@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { Button, Column, ErrorNote, Field, Note, Status, Table } from "@/components/ui";
+import { useState } from "react";
+import { AccountField, useAccounts } from "@/components/send";
+import { Button, Column, ErrorNote, Field, Status, Table } from "@/components/ui";
 import { api, useAction, useApi, useKey } from "@/lib/api";
 import { count, date, fromPaise, lineTotal, money, today } from "@/lib/format";
 
@@ -25,11 +26,9 @@ export const sendable = (r: InvoiceRow) => (r.status === "draft" || r.status ===
 
 /** Choose the email account, see what it will use, and send. */
 export function SendPanel({ ids, resend, onSent, onCancel }: { ids: string[]; resend?: boolean; onSent: (queued: number) => void; onCancel?: () => void }) {
-  const accounts = useApi<any[]>("/smtp"), usage = useApi("/usage");
-  const [account, setAccount] = useState(""), [key, renew] = useKey(), { busy, error, run } = useAction();
-  const ready = accounts.data?.filter((a) => a.status === "ok") ?? [];
-  useEffect(() => { if (ready.length === 1) setAccount(ready[0].id); }, [accounts.data]);
-  if (accounts.data && !ready.length) return <Note kind="warn"><span>Connect and test an email account before you send.</span><Link href="/app/email-accounts">Email accounts</Link></Note>;
+  const accounts = useAccounts(), account = accounts.chosen, usage = useApi("/usage");
+  const [key, renew] = useKey(), { busy, error, run } = useAction();
+  if (accounts.none) return <AccountField from={accounts} />;
   const left = usage.data?.usage.left, n = ids.length;
   const send = () => run(async () => {
     const r = await api("POST", "/invoices/send", { key, smtp_account_id: account, invoice_ids: ids });
@@ -38,12 +37,7 @@ export function SendPanel({ ids, resend, onSent, onCancel }: { ids: string[]; re
   });
   return <section className="form" aria-label="Send">
     <ErrorNote error={error} />
-    <Field label="Send from" help="DakFlow never switches to another account by itself.">
-      <select value={account} onChange={(e) => setAccount(e.target.value)}>
-        <option value="">Choose an email account</option>
-        {ready.map((a) => <option key={a.id} value={a.id}>{a.label} ({a.from_email})</option>)}
-      </select>
-    </Field>
+    <AccountField from={accounts} />
     <p className="small muted">{resend ? "This sends the same invoice again and " : "This "}uses {count(n)} {n === 1 ? "email" : "emails"}{left !== undefined && `. You have ${count(left)} left`}.</p>
     <div className="row"><Button main busy={busy} disabled={!account || !n} onClick={send}>{resend ? "Send again" : n === 1 ? "Send invoice" : `Send ${count(n)} invoices`}</Button>
       {onCancel && <Button onClick={onCancel}>Go back</Button>}</div>

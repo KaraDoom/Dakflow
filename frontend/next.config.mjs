@@ -10,6 +10,10 @@ const security = [
   // Invoice links are secret, so never tell another site where the visitor came from.
   { key: "Referrer-Policy", value: "no-referrer" },
 ];
+// Only the booking page may load the CAPTCHA from Cloudflare.
+const captcha = "https://challenges.cloudflare.com";
+const booking = security.map((h) => h.key !== "Content-Security-Policy" ? h
+  : { ...h, value: h.value.replace("script-src 'self'", `script-src 'self' ${captcha}`) + `; frame-src ${captcha}` });
 const hidden = [{ key: "X-Robots-Tag", value: "noindex, nofollow" }];
 
 /** @type {import('next').NextConfig} */
@@ -19,6 +23,7 @@ export default {
   rewrites: async () => [{ source: "/api/:path*", destination: `${api}/api/:path*` }],
   headers: async () => [
     { source: "/:path*", headers: security },
-    ...["/i/:path*", "/opt-out/:path*", "/app/:path*", "/admin/:path*", "/set-password"].map((source) => ({ source, headers: hidden })),
+    { source: "/b/:path*", headers: booking },
+    ...["/i/:path*", "/a/:path*", "/b/:path*", "/v/:path*", "/opt-out/:path*", "/app/:path*", "/admin/:path*", "/set-password"].map((source) => ({ source, headers: hidden })),
   ],
 };

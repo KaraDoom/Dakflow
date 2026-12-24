@@ -1,7 +1,11 @@
 "use client";
-import { Button, ErrorNote, Status } from "@/components/ui";
+import { Button, Confirm, ErrorNote, Status } from "@/components/ui";
 import { api, useAction } from "@/lib/api";
 import { dateTime } from "@/lib/format";
+
+const KIND: Record<string, string> = { booking: "Confirmation", change: "New time", cancel: "Cancellation", kept: "Time not changed", reminder: "Reminder", invitation: "Invitation" };
+export const emailName = (x: any) => x.kind === "invoice" ? `Invoice ${x.about}`.trim() : `${KIND[x.kind]}${x.about ? `: ${x.about}` : ""}`;
+export const emailPage = (x: any) => `/app/${x.kind === "invoice" ? "invoices" : x.kind === "invitation" ? "invitations" : "appointments"}/${x.about_id}`;
 
 /** What the server really said. "Accepted" is never shown as "delivered". */
 export function EmailResult({ send: x, onChange }: { send: any; onChange: () => void }) {
@@ -11,10 +15,12 @@ export function EmailResult({ send: x, onChange }: { send: any; onChange: () => 
     <p className="row"><Status of={x.bounced_at ? "bounced" : x.status} /><span className="small muted">{dateTime(x.bounced_at ?? x.at)}</span></p>
     {x.bounced_at ? <p className="small wrap">Accepted first, then returned: {x.bounce_detail || "no reason given"}</p>
       : x.response && <p className="small wrap">{x.code ? `Server replied ${x.code}: ` : ""}{x.response}</p>}
-    {x.not_before && <p className="small muted">Next try after {dateTime(x.not_before)}.</p>}
+    {x.not_before && <p className="small muted">{x.attempts ? "Next try after" : "Goes out on"} {dateTime(x.not_before)}.</p>}
+    {x.kind === "reminder" && x.status === "queued" && <div><Confirm danger busy={busy} label="Cancel reminder" question="The client will not be reminded." yes="Cancel it" onYes={() => run(async () => { await api("POST", `/emails/${x.id}/cancel`); onChange(); })} /></div>}
     {x.status === "unknown" && <>
       <p className="small">We cannot tell if this email went out. Look in your email account’s sent folder, or ask the client. DakFlow will not send it again by itself.</p>
       <div className="row"><Button busy={busy} onClick={() => settle(true)}>It was sent</Button><Button busy={busy} onClick={() => settle(false)}>It was not sent</Button></div>
-      <ErrorNote error={error} /></>}
+    </>}
+    <ErrorNote error={error} />
   </div>;
 }

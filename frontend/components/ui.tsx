@@ -42,6 +42,8 @@ const WORDS: Record<string, [string, string]> = {
   ok: ["Working", "good"], untested: ["Not tested", "warn"], off: ["Not connected", ""],
   pass: ["Found", "good"], missing: ["Missing", "warn"], invalid: ["Not valid", "bad"], unchecked: ["Not checked", ""], waiting: ["Checking", ""],
   warn: ["Warning", "warn"], new: ["New", "warn"], contacted: ["Contacted", ""], approved: ["Approved", "good"], rejected: ["Rejected", ""],
+  cancelled: ["Cancelled", ""], booked: ["Booked", "good"], confirmed: ["Confirmed by client", "good"], request: ["New time asked", "warn"],
+  yes: ["Yes", "good"], no: ["No", ""], maybe: ["Maybe", "warn"],
   open: ["Open", "warn"], closed: ["Closed", ""],
 };
 export function Status({ of, word }: { of: string; word?: string }) {

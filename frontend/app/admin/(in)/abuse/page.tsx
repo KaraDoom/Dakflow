@@ -13,7 +13,7 @@ export default function Abuse() {
     <Load from={from}>{(d) => d.rows.length ? <>{d.rows.map((r: any) => <section className="section" key={r.id}>
       <div className="row row--between"><h2>{REASONS[r.reason]}</h2><Status of={r.status} /></div>
       {r.details && <p className="wrap">{r.details}</p>}
-      <dl className="facts"><div><dt>Page</dt><dd className="small">{r.page_url}</dd></div>
+      <dl className="facts"><div><dt>{{ invoice: "Invoice", appointment: "Appointment", invitation: "Invitation", booking: "Booking page" }[r.page_kind as string] ?? "Page"}</dt><dd className="small">{r.page_url}</dd></div>
         <div><dt>Customer</dt><dd>{r.business ? <Link href={`/admin/customers/${r.business_id}`}>{r.business}</Link> : "Not found"}</dd></div>
         <div><dt>Reported</dt><dd>{dateTime(r.at)}</dd></div>{r.reporter_email && <div><dt>Reporter</dt><dd>{r.reporter_email}</dd></div>}</dl>
       <div className="row">{r.take_down_url && (r.taken_down ? <Button busy={busy} onClick={() => act(r.take_down_url, { down: false })}>Put the page back</Button>

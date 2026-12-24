@@ -22,3 +22,15 @@ export function lineTotal(qty: string, unit: string): bigint | null {
   return (scale(qty, 3) * scale(unit, 2) + 500n) / 1000n;
 }
 export const fromPaise = (p: bigint) => { const s = p.toString().padStart(3, "0"); return `${s.slice(0, -2)}.${s.slice(-2)}`; };
+
+// Appointments use the business's own time zone. India needs no label, others are named.
+export const HOME = zone;
+const parts = (v: string, tz: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-IN", { ...o, timeZone: tz }).format(new Date(v));
+export const time = (v: string, tz = zone) => parts(v, tz, { hour: "numeric", minute: "2-digit" });
+export const when = (v: string, tz = zone) => `${parts(v, tz, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}, ${time(v, tz)}${tz === zone ? "" : ` (${tz.replaceAll("_", " ")})`}`;
+export const longDay = (v: string, tz = zone) => parts(v, tz, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+/** The day (2027-01-31) or time (14:30) as an input field needs it. */
+export const dayIn = (v: string | Date, tz = zone) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(v));
+export const clockIn = (v: string, tz = zone) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: tz }).format(new Date(v));
+export const addDays = (day: string, n: number) => new Date(Date.parse(day + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+export const length = (minutes: number) => minutes < 60 ? `${minutes} minutes` : `${Math.floor(minutes / 60)} ${minutes < 120 ? "hour" : "hours"}${minutes % 60 ? ` ${minutes % 60} minutes` : ""}`;
