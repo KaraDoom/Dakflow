@@ -70,7 +70,7 @@ def login(data: Login, request: Request, response: Response):
     return {"ok": True}
 
 
-@router.get("/auth/me")
+@router.get("/me")
 def me(business_id: BusinessId):
     with system_session() as s:
         name, status, email = s.execute(select(Business.name, Business.status, User.email)

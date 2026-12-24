@@ -1,0 +1,1 @@
+export const REASONS: Record<string, string> = { scam: "It looks like a scam", not_mine: "It is not meant for me", spam: "I did not ask for these emails", offensive: "It is offensive", other: "Something else" };

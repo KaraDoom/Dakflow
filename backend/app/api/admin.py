@@ -52,14 +52,22 @@ def stop_all(data: Switch, s: AdminDb):
 
 # --- Applications -------------------------------------------------------------------------
 
+def _application(a: Application) -> dict:
+    return {c.key: getattr(a, c.key) for c in Application.__table__.columns}
+
+
 @router.get("/applications")
 def applications(s: AdminDb, status: str = "", p: int = 1):
     query = select(Application).order_by(Application.created_at.desc())
     if status:
         query = query.where(Application.status == status)
     rows, more = page(s, query, p)
-    keys = [c.key for c in Application.__table__.columns]
-    return {"rows": [{k: getattr(a, k) for k in keys} for a, in rows], "more": more}
+    return {"rows": [_application(a) for a, in rows], "more": more}
+
+
+@router.get("/applications/{id}")
+def application(id: UUID, s: AdminDb):
+    return _application(find(s, Application, id))
 
 
 class ApplicationUpdate(BaseModel):
@@ -290,7 +298,8 @@ def abuse(s: AdminDb, status: str = "open", p: int = 1):
     return {"more": more, "rows": [{
         "id": r.id, "page_url": r.page_url, "reason": r.reason, "details": r.details, "reporter_email": r.reporter_email,
         "status": r.status, "at": r.created_at, "business_id": r.business_id, "business": n, "invoice_id": r.invoice_id,
-        "invoice": num, "taken_down": down is not None} for r, n, num, down in rows]}
+        "invoice": num, "taken_down": down is not None,
+        "take_down_url": f"/admin/invoices/{r.invoice_id}/take-down" if r.invoice_id else None} for r, n, num, down in rows]}
 
 
 @router.post("/abuse/{id}/close")
