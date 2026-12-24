@@ -13,10 +13,10 @@ export default function AdminHome() {
       {d.stop_all ? <Confirm busy={busy} label="Allow sending again" question="Queued emails will start to go out." yes="Allow sending" onYes={() => flip(false)} />
         : <Confirm danger busy={busy} label="Stop all sending" question="Stop every customer’s emails?" yes="Stop all" onYes={() => flip(true)} />}</Note>
     <ul className="steps">{([
-      [d.new_applications, "new applications", "/admin/applications?status=new"], [d.open_reports, "open abuse reports", "/admin/abuse"],
-      [d.paused_batches, "groups of emails paused for bounces", "/admin/sending"], [d.failed_accounts, "email accounts not working", "/admin/sending"],
-      [d.unknown, "emails with an unclear result", "/admin/sending"]] as [number, string, string][]).map(([n, text, href]) =>
-        <li key={text}><span className={n ? "" : "muted"}><strong className="fig">{count(n)}</strong> {text}</span>{n > 0 && <Link className="btn" href={href}>Open</Link>}</li>)}</ul>
+      [d.new_applications, "Applications to answer", "/admin/applications?status=new"], [d.open_reports, "Abuse reports to check", "/admin/abuse"],
+      [d.paused_batches, "Email groups paused for bounces", "/admin/sending"], [d.failed_accounts, "Email accounts not working", "/admin/sending"],
+      [d.unknown, "Emails with an unclear result", "/admin/sending"]] as [number, string, string][]).map(([n, text, href]) =>
+        <li key={text}><span className={n ? "" : "muted"}>{text}: <strong>{count(n)}</strong></span>{n > 0 && <Link className="btn" href={href}>Open</Link>}</li>)}</ul>
     <dl className="facts facts--big"><div><dt>Active customers</dt><dd>{count(d.customers)}</dd></div><div><dt>Emails accepted today</dt><dd>{count(d.accepted_today)}</dd></div><div><dt>Emails waiting</dt><dd>{count(d.waiting)}</dd></div></dl>
   </>}</Load></>;
 }

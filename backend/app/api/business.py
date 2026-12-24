@@ -41,7 +41,7 @@ def dashboard(s: TenantDb, business_id: BusinessId):
     counts = dict(s.execute(select(Invoice.status, func.count()).group_by(Invoice.status)).all())
     accounts = s.scalars(select(SmtpAccount).where(SmtpAccount.deleted_at.is_(None))).all()
     paused = s.scalar(select(func.count()).select_from(Batch).where(Batch.paused_reason != ""))
-    recent = s.scalars(select(Invoice).order_by(Invoice.created_at.desc()).limit(6)).all()
+    recent = s.scalars(select(Invoice).order_by(Invoice.created_at.desc(), Invoice.number.desc()).limit(6)).all()
     return {
         "usage": usage, "unpaid": unpaid, "unpaid_total": f"{unpaid_total:.2f}", "counts": counts,
         "smtp_ready": any(a.status == "ok" for a in accounts), "smtp_count": len(accounts),

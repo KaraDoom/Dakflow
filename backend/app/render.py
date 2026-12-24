@@ -2,6 +2,7 @@
 always shows exactly what was sent."""
 import base64
 import hashlib
+import logging
 from datetime import date
 from decimal import Decimal
 from email.message import EmailMessage
@@ -19,6 +20,9 @@ from .config import settings
 from .models import Business, Invoice, InvoiceFile, Send, SmtpAccount
 from .security import sign
 from .timeutil import INDIA, now
+
+
+logging.getLogger("weasyprint.progress").setLevel(logging.WARNING)
 
 
 def money(value) -> str:

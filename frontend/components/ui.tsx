@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { cloneElement, ReactElement, ReactNode, useEffect, useId, useState } from "react";
+import { cloneElement, ReactElement, ReactNode, Suspense, useEffect, useId, useState } from "react";
 import type { ApiError } from "@/lib/api";
 
 export function Button({ busy, main, danger, children, ...rest }: { busy?: boolean; main?: boolean; danger?: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -113,6 +113,6 @@ export function Shell({ links, home, name, onOut, children }: { links: [string, 
         <button type="button" className="nav__out" onClick={onOut}>Sign out</button>
       </nav>
     </div></header>
-    <main className="container main">{children}</main>
+    <main className="container main"><Suspense>{children}</Suspense></main>
   </>;
 }

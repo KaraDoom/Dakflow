@@ -30,6 +30,15 @@ def test_accepted_email_is_counted_once_and_not_called_delivered(tenant, smtp):
     assert [e.kind for e in tenant.ledger()] == ["grant", "hold", "deduct"]
 
 
+def test_server_without_a_password(tenant, smtp):
+    with system_session() as s:
+        s.get_one(SmtpAccount, tenant.account).username = ""
+        s.commit()
+    tenant.send(tenant.invoice())
+    sender.run_account(tenant.account)
+    assert tenant.sends()[0].status == "accepted"
+
+
 def test_double_click_and_two_tabs_send_once(tenant, smtp):
     inv, key = tenant.invoice(), uuid4().hex
     with ThreadPoolExecutor(8) as pool:

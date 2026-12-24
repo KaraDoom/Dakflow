@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import "@fontsource-variable/hanken-grotesk";
 import "@fontsource/geist-mono/400.css";
 import "./globals.css";
@@ -10,5 +9,5 @@ export const metadata: Metadata = {
 };
 
 export default function Layout({ children }: { children: React.ReactNode }) {
-  return <html lang="en-IN"><body><Suspense>{children}</Suspense></body></html>;
+  return <html lang="en-IN"><body>{children}</body></html>;
 }

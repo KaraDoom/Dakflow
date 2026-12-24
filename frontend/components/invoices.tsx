@@ -54,7 +54,7 @@ type Item = { description: string; quantity: string; unit_price: string };
 const blank: Item = { description: "", quantity: "1", unit_price: "" };
 
 export function InvoiceForm({ id, start }: { id?: string; start?: any }) {
-  const router = useRouter(), { busy, error, run } = useAction(), [key] = useKey();
+  const router = useRouter(), { busy, error, run, clear } = useAction(), [key] = useKey();
   const [f, setF] = useState(() => ({ client_name: start?.client_name ?? "", client_email: start?.client_email ?? "", client_address: start?.client_address ?? "",
     issue_date: start?.issue_date ?? today(), due_date: start?.due_date ?? "", notes: start?.notes ?? "" }));
   const [items, setItems] = useState<Item[]>(start?.items.map((i: any) => ({ description: i.description, quantity: i.quantity.replace(/\.?0+$/, ""), unit_price: i.unit_price })) ?? [blank]);
@@ -68,7 +68,7 @@ export function InvoiceForm({ id, start }: { id?: string; start?: any }) {
     const r = id ? (await api("PUT", `/invoices/${id}`, invoice), { id }) : await api("POST", "/invoices", { key, invoice });
     router.push(`/app/invoices/${r.id}`);
   }); };
-  return <form className="stack" onSubmit={save} noValidate>
+  return <form className="stack" onSubmit={save} onChange={() => error && clear()} noValidate>
     <section className="form">
       <h2>Client</h2>
       <div className="two">

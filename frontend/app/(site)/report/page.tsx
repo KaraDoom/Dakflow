@@ -1,11 +1,13 @@
 "use client";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { Button, ErrorNote, Field, Head } from "@/components/ui";
 import { api, useAction } from "@/lib/api";
 import { REASONS } from "@/lib/reasons";
 
-export default function Report() {
+export default function Page() { return <Suspense><Report /></Suspense>; }
+
+function Report() {
   const { busy, error, run } = useAction(), [done, setDone] = useState(false);
   const [f, setF] = useState({ page_url: useSearchParams().get("page") ?? "", reason: "", details: "", reporter_email: "" });
   const on = (k: keyof typeof f) => ({ name: k, value: f[k], onChange: (e: any) => setF({ ...f, [k]: e.target.value }) });

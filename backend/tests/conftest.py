@@ -85,14 +85,17 @@ class _Handler(socketserver.StreamRequestHandler):
     def handle(self):
         srv, say = self.server, lambda b: self.wfile.write(b + b"\r\n")
         say(b"220 fake")
-        rcpt = None
+        rcpt, greeted = None, False
         for line in self.rfile:
             verb = line.strip().upper()
             if verb.startswith(b"EHLO"):
+                greeted = True
                 say(b"250-fake")
                 say(b"250 AUTH PLAIN")
             elif verb.startswith(b"AUTH"):
                 say(b"535 5.7.8 Bad credentials" if srv.refuse_login else b"235 OK")
+            elif verb.startswith(b"MAIL") and not greeted:
+                say(b"503 5.5.1 EHLO first")
             elif verb.startswith(b"RCPT"):
                 rcpt = line.split(b"<")[1].split(b">")[0].decode()
                 say(srv.rcpt_reply.get(rcpt, b"250 OK"))

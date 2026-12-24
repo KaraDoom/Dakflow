@@ -8,7 +8,7 @@ from email.utils import make_msgid
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from pydantic import AfterValidator, BaseModel, EmailStr, Field, ValidationError, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, EmailStr, Field, TypeAdapter, ValidationError, field_validator, model_validator
 from sqlalchemy import func, select
 
 from . import ledger
@@ -257,8 +257,12 @@ def parse_row(row: dict[str, str], mapping: dict[str, str]) -> tuple[InvoiceIn |
                 values[field] = _number(value or "1", label)
             else:
                 values[field] = value
+            if field == "client_email":
+                TypeAdapter(Email).validate_python(value)
         except Problem as e:
             errors.append(e.message)
+        except ValidationError:
+            errors.append(f"{label} is not a valid email address.")
     if errors:
         return None, errors
     item = {k: values.pop(k) for k in ("description", "quantity", "unit_price")}

@@ -3,8 +3,8 @@ import { useRouter } from "next/navigation";
 import { Note, Shell } from "@/components/ui";
 import { api, useApi } from "@/lib/api";
 
-const LINKS: [string, string][] = [["/app", "Home"], ["/app/invoices", "Invoices"], ["/app/emails", "Email activity"],
-  ["/app/email-accounts", "Email accounts"], ["/app/usage", "Plan and usage"], ["/app/settings", "Settings"]];
+const LINKS: [string, string][] = [["/app", "Home"], ["/app/invoices", "Invoices"], ["/app/appointments", "Appointments"], ["/app/invitations", "Invitations"],
+  ["/app/emails", "Email activity"], ["/app/email-accounts", "Accounts"], ["/app/usage", "Plan"], ["/app/settings", "Settings"]];
 
 export default function CustomerLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();

@@ -205,6 +205,7 @@ def apply_outcome(send_id: UUID, outcome: Outcome) -> None:
 def connect(account: SmtpAccount) -> PinnedSMTP:
     server = PinnedSMTP(account.host, account.port, account.security)
     try:
+        server.ehlo_or_helo_if_needed()
         if account.username:
             server.login(account.username, decrypt(account.password_enc))
         return server
