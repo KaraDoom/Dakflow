@@ -1,0 +1,7 @@
+{$PUBLIC_URL} {
+	encode
+	reverse_proxy web:3000 {
+		# The rate limits trust this header, so replace anything a visitor put in it.
+		header_up X-Forwarded-For {remote_host}
+	}
+}

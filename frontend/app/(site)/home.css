@@ -1,3 +1,7 @@
+/* Hallmark · shape: home page · genre: modern-minimal · theme: Coral (deal 1/3, seed invoicing-web-app-small-3d2b·d946d13c·2026-12-24·r0)
+ * nav: top bar, menu under 60rem · signature: the invoice sheet, the same object in the editor, the client's page and the home page · states: loading, empty, error, full
+ * axes: light/grotesk-sans/warm · posture: restrained · contrast: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V3 · weakest: V, a familiar tool layout on purpose; the invoice sheet carries the identity */
 .desk { background: radial-gradient(90% 120% at 0% 30%, var(--color-cotton), transparent 62%), var(--color-desk); border-bottom: 1px solid var(--color-rule); }
 .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: var(--space-2xl); align-items: center; padding-block: var(--space-2xl); }
 .hero h1 { font-size: clamp(2.5rem, 1.6rem + 3.4vw, 4rem); line-height: 1.02; max-width: 11ch; }
@@ -7,7 +11,7 @@
 .scene .sheet-box { position: absolute; right: 4%; top: 0; width: min(100%, 400px); transform: rotate(2.5deg); }
 .scene .sheet { font-size: 0.88rem; gap: var(--space-md); padding: 24px; }
 .scene .facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.envelope { position: absolute; left: 0; bottom: 0; width: min(74%, 330px); aspect-ratio: 2 / 1; padding: 18px 20px; border-radius: 3px; background: var(--color-cotton); box-shadow: var(--edge-stock), var(--cast-stock-lift); transform: rotate(-4deg); display: flex; flex-direction: column; justify-content: space-between; color: var(--color-print); }
+.envelope { position: absolute; left: 0; bottom: 0; width: min(74%, 330px); aspect-ratio: 2 / 1; padding: var(--space-md) 20px; border-radius: 3px; background: var(--color-cotton); box-shadow: var(--edge-stock), var(--cast-stock-lift); transform: rotate(-4deg); display: flex; flex-direction: column; justify-content: space-between; color: var(--color-print); }
 .envelope p { font-size: var(--text-sm); }
 .band { padding-block: clamp(56px, 8vw, 104px); }
 .band--rule { border-top: 1px solid var(--color-rule); }
@@ -31,4 +35,4 @@
 .seg input:focus-visible + label { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 @media (max-width: 60rem) { .hero, .trio { grid-template-columns: minmax(0, 1fr); gap: var(--space-xl); } .start { grid-template-columns: repeat(2, minmax(0, 1fr)); } .scene { max-width: 520px; } }
 @media (max-width: 40rem) { .start { grid-template-columns: minmax(0, 1fr); } .hero { padding-block: var(--space-xl) var(--space-2xl); } .hero .btn { width: 100%; }
-  .scene { min-height: 0; padding-bottom: 72px; } .scene .sheet-box { position: static; transform: none; } .seg label { min-height: 44px; } }
+  .scene { min-height: 0; padding-bottom: 128px; } .scene .sheet-box { position: static; transform: none; } .seg label { min-height: 44px; } }

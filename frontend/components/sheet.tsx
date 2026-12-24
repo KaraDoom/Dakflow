@@ -7,7 +7,8 @@ export type SheetData = {
   items: { description: string; quantity: string; unit_price: string; amount: string }[];
 };
 
-export function InvoiceSheet({ inv, children }: { inv: SheetData; children?: React.ReactNode }) {
+export function InvoiceSheet({ inv, main, children }: { inv: SheetData; main?: boolean; children?: React.ReactNode }) {
+  const Title = main ? "h1" : "p";
   return <div className="sheet-box"><article className="sheet" aria-label={`Invoice ${inv.number}`}>
     <div className="sheet__top">
       <div>
@@ -15,7 +16,7 @@ export function InvoiceSheet({ inv, children }: { inv: SheetData; children?: Rea
         <p className="sheet__name">{inv.business.name}</p>
         <p className="sheet__addr">{[inv.business.address, inv.business.phone, inv.business.email].filter(Boolean).join("\n")}</p>
       </div>
-      <div><p className="sheet__title">Invoice</p><p className="fig">{inv.number}</p></div>
+      <div><Title className="sheet__title">Invoice</Title><p className="fig">{inv.number}</p></div>
     </div>
     <dl className="facts">
       <div><dt>Billed to</dt><dd>{inv.client.name}</dd><dd className="sheet__addr">{inv.client.address}</dd></div>

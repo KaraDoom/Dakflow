@@ -1,0 +1,57 @@
+# The whole app on your own computer, with a test mail server that catches every email.
+#   docker compose -f compose.try.yml up --build
+# The values below are not secrets. They only work here. Never use this file on a server.
+name: dakflow-try
+
+x-api: &api
+  build: ./backend
+  image: dakflow-api
+  environment: &env
+    ENVIRONMENT: development
+    ALLOW_PRIVATE_SMTP: "true"
+    PUBLIC_URL: http://localhost:3000
+    SYSTEM_SMTP_HOST: mailpit
+    LINK_SIGNING_KEY: only-for-trying-dakflow-on-your-own-computer
+    ENCRYPTION_KEYS: dHJ5LWRha2Zsb3ctb24teW91ci1vd24tY29tcHV0ZXI=
+    DATABASE_URL: postgresql+psycopg://dakflow_app:try@db:5432/dakflow
+    REDIS_URL: redis://redis:6379/0
+    SUPPORT_EMAIL: support@example.com
+  depends_on:
+    migrate: { condition: service_completed_successfully }
+    redis: { condition: service_healthy }
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment: { POSTGRES_USER: dakflow_owner, POSTGRES_PASSWORD: try, POSTGRES_DB: dakflow, APP_DB_PASSWORD: try }
+    volumes: [db:/var/lib/postgresql, ./docker/create-app-role.sh:/docker-entrypoint-initdb.d/create-app-role.sh:ro]
+    healthcheck: { test: [CMD, pg_isready, -h, db, -U, dakflow_owner, -d, dakflow], interval: 3s, retries: 40 }
+  redis:
+    image: redis:8-alpine
+    healthcheck: { test: [CMD, redis-cli, ping], interval: 3s, retries: 40 }
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["127.0.0.1:8025:8025"]
+  migrate:
+    <<: *api
+    command: alembic upgrade head
+    environment:
+      <<: *env
+      MIGRATION_DATABASE_URL: postgresql+psycopg://dakflow_owner:try@db:5432/dakflow
+    depends_on:
+      db: { condition: service_healthy }
+  api:
+    <<: *api
+    healthcheck: { test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://localhost:8000/api/health', timeout=4)"], interval: 5s, timeout: 6s, retries: 20 }
+  worker:
+    <<: *api
+    command: celery -A app.tasks worker --beat --schedule /tmp/beat --concurrency 2 --loglevel info
+  web:
+    build: ./frontend
+    image: dakflow-web
+    environment: { PUBLIC_URL: "http://localhost:3000" }
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes: { db: {} }

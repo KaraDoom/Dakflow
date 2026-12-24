@@ -1,4 +1,5 @@
 const api = process.env.API_URL || "http://localhost:8000";
+const demo = process.env.NEXT_PUBLIC_DEMO === "1"; // the sample version with made-up data has no API
 const dev = process.env.NODE_ENV === "development";
 
 const security = [
@@ -18,11 +19,13 @@ const hidden = [{ key: "X-Robots-Tag", value: "noindex, nofollow" }];
 
 /** @type {import('next').NextConfig} */
 export default {
-  output: "standalone",
+  output: demo ? undefined : "standalone",
   poweredByHeader: false,
-  rewrites: async () => [{ source: "/api/:path*", destination: `${api}/api/:path*` }],
+  env: { NEXT_PUBLIC_DEMO: demo ? "1" : "0" }, // always set, so the build can drop the sample data from the real app
+  rewrites: async () => demo ? [] : [{ source: "/api/:path*", destination: `${api}/api/:path*` }],
   headers: async () => [
     { source: "/:path*", headers: security },
+    ...(demo ? [{ source: "/:path*", headers: hidden }] : []),
     { source: "/b/:path*", headers: booking },
     ...["/i/:path*", "/a/:path*", "/b/:path*", "/v/:path*", "/opt-out/:path*", "/app/:path*", "/admin/:path*", "/set-password"].map((source) => ({ source, headers: hidden })),
   ],

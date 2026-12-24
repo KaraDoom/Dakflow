@@ -20,7 +20,9 @@ def main(args: list[str]) -> int:
             admin = Admin(email=args[1].strip().lower())
             s.add(admin)
             s.flush()
-            send_password_link(s, admin, first=True)
+            if not send_password_link(s, admin, first=True):
+                print("The account was made, but its email could not be queued. Check that Redis runs, then use “Forgot password” at /admin/login.")
+                return 1
             print(f"Done. A password link was emailed to {admin.email}.")
             return 0
         if args == ["reset-two-step"] and admin:

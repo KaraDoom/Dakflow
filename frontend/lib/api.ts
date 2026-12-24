@@ -6,6 +6,8 @@ export class ApiError extends Error {
 }
 
 export async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
+  // Next.js drops this branch, and the sample data with it, from the real app.
+  if (process.env.NEXT_PUBLIC_DEMO === "1") return (await import("./demo")).demo(method, path, body).catch((e) => { throw new ApiError(e.message, e.status ?? 400); });
   const isForm = body instanceof FormData;
   let response: Response;
   try {

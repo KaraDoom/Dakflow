@@ -20,7 +20,7 @@ export default function Invitation() {
       <div className="stack">
         <h2>Replies</h2>
         <dl className="facts">{[["People coming", d.totals.coming], ["Maybe", d.totals.maybe], ["No", d.totals.no]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{count(v)}</dd></div>)}</dl>
-        <div className="row"><Status of={d.rsvp_open && !d.past ? "open" : "closed"} word={d.past ? "The event is over" : d.rsvp_open ? "Guests can reply" : "Replies are closed"} />
+        <div className="row"><Status of={d.rsvp_open && !d.past ? "active" : "closed"} word={d.past ? "The event is over" : d.rsvp_open ? "Guests can reply" : "Replies are closed"} />
           {!d.past && <Button busy={busy} onClick={() => run(async () => { await api("POST", `/invitations/${id}/rsvp`, { open: !d.rsvp_open }); await from.reload(); })}>{d.rsvp_open ? "Close replies" : "Open replies again"}</Button>}</div>
         {!d.taken_down && <><h2>Share the link</h2><Share url={d.url} text={d.title} /><p className="small muted">Anyone with this link can see the invitation and reply. Only you see the guest list.</p></>}
         {!d.past && !d.taken_down && <Mail id={id} reload={from.reload} />}

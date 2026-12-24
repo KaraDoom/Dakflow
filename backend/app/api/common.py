@@ -41,12 +41,14 @@ def rate_limit(name: str, who: str, most: int, seconds: int) -> None:
         raise Problem("Too many tries. Wait a few minutes and try again.", 429)
 
 
-def start_task(task, *args) -> None:
+def start_task(task, *args) -> bool:
     """Background work must not fail the request: the scheduler picks up queued emails anyway."""
     try:
         task.delay(*args)
+        return True
     except Exception:
         log.exception("could not start %s", task.name)
+        return False
 
 
 def open_login(response: Response, s, *, user_id=None, admin_id=None) -> None:

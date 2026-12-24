@@ -11,7 +11,7 @@ export function CsvSteps({ path, sample, children }: { path: string; sample?: Re
   const read = (f?: File) => f && run(async () => {
     const form = new FormData(); form.append("file", f);
     const r = await api("POST", `${path}/read`, form);
-    setFile({ ...r, name: f.name }); setMap(r.mapping); setPreview(null);
+    setFile({ name: f.name, ...r }); setMap(r.mapping); setPreview(null);
   });
   const check = () => run(async () => setPreview(await api("POST", `${path}/preview`, { content: file.content, mapping: map })));
   const again = <Button onClick={() => { clear(); setFile(null); setPreview(null); }}>Choose another file</Button>;

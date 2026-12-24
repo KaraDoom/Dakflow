@@ -1,0 +1,130 @@
+# DakFlow
+
+DakFlow lets small businesses in India send invoices, appointments and invitations from their own email accounts.
+There are three ways to run it. Go in this order.
+
+| | What you see | Needs login | Sends email |
+|---|---|---|---|
+| 1. Sample on Netlify | Every screen, with made-up data | No | Never |
+| 2. Test copy on your computer | The whole real app | Yes | Only to a test inbox that nobody else sees |
+| 3. Your VPS | The live app | Yes | Yes |
+
+## 1. Sample on Netlify
+
+1. In Netlify, choose **Add new project**, then **Import an existing project**, and pick this repository.
+2. Change nothing. The settings come from `netlify.toml`. Press **Deploy**.
+
+A black bar on every page links to the customer app, the admin panel and the client pages. Nothing is saved, and a reload
+starts again. Netlify cannot run the real app, because it needs a database and a program that sends emails all day.
+
+## 2. Test copy on your computer
+
+Install [Docker Desktop](https://www.docker.com/products/docker-desktop/), download this repository, open a terminal in its folder and run:
+
+```
+docker compose -f compose.try.yml up --build
+```
+
+The first start takes some minutes. Then, in a second terminal:
+
+```
+docker compose -f compose.try.yml exec api python -m app.cli create-admin admin@example.com
+```
+
+- The app: <http://localhost:3000>. The admin panel: <http://localhost:3000/admin/login>.
+- The test inbox: <http://localhost:8025>. Every email lands here, whatever address you type.
+
+Try this:
+
+1. Open the test inbox, use the link to set the admin password, and sign in. You need an authenticator app on your phone for the second step.
+2. Create a customer. Use any address, such as `owner@example.com`. The password link is in the test inbox.
+3. Sign in as the customer in another browser. Under **Accounts**, connect an account, press **Use the test mail server**, and save.
+4. Send an invoice, open your booking link, and make an invitation. Look at each email in the test inbox.
+
+Stop it with Ctrl+C. To erase the test data: `docker compose -f compose.try.yml down -v`.
+
+## 3. Your VPS
+
+You need:
+
+- A VPS with Ubuntu, 2 GB of memory or more, and [Docker](https://docs.docker.com/engine/install/ubuntu/).
+- **A host that allows outgoing email on ports 465 and 587.** Some hosts block them. Ask before you pay.
+- A domain that points to the server (an A record).
+- An email account for DakFlow's own messages, such as password links.
+- For public booking: two free [Cloudflare Turnstile](https://dash.cloudflare.com) keys.
+
+Steps:
+
+```
+git clone https://github.com/KaraDoom/Dakflow.git dakflow && cd dakflow
+cp .env.example .env
+nano .env                          # fill it in; each line is explained there
+docker compose up -d --build
+docker compose exec api python -m app.cli create-admin you@yourdomain.com
+```
+
+Open the link in the email within 48 hours, set your password, and turn on two-step verification.
+
+**Copy `ENCRYPTION_KEYS` from `.env` to a safe place outside the server.** Without it, nobody can read your customers' saved email passwords again.
+
+**If the server already runs Nginx or another website:** leave `COMPOSE_PROFILES` empty in `.env`. DakFlow then listens only on
+`127.0.0.1:3000`. Point your web server there. It must replace this header, or visitors can avoid the rate limits:
+
+```
+location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    client_max_body_size 4m;
+}
+```
+
+### Looking after it
+
+| Job | Command |
+|---|---|
+| Update | `git pull && docker compose up -d --build` (make a backup first) |
+| Back up | `docker compose exec -T db pg_dump -U dakflow_owner -Fc dakflow > dakflow-$(date +%F).dump` |
+| Restore on a new server | `docker compose up -d --wait db`, then `docker compose exec -T db pg_restore -U dakflow_owner -d dakflow --clean --if-exists < FILE`, then `docker compose up -d` |
+| See errors | `docker compose logs --tail 200 api worker` |
+| Lost your authenticator phone | `docker compose exec api python -m app.cli reset-two-step` |
+
+Make a backup every day and keep it on another machine. `docker compose down -v` **deletes all data**, so never use `-v` on the server.
+
+### Before the first paying customer
+
+- Read the terms, privacy and refund pages. They are drafts. Ask a lawyer to check them.
+- Send yourself one real invoice through a real email account, and open it in Gmail.
+- Prices and limits are in `backend/settings/plans.json`. After a change, run the update command again.
+
+## Good to know
+
+- DakFlow makes **non-GST invoices only**.
+- Customers connect with a server name and password (SMTP) on port 465, 587 or 2525. Gmail needs an app password. Microsoft 365 is not promised.
+- "Accepted by server" does not mean delivered. If a result is unclear, DakFlow asks the customer and does not send again.
+- A new customer can send 50 emails a day until you raise it in the admin panel.
+- An appointment holds one email for its reminder when it is booked, so the reminder goes out even after the limit is reached.
+- Extra emails cannot be used while a plan has ended. They come back when the plan is renewed.
+- One row in an invoice CSV makes one invoice. Several items on one invoice need the form.
+
+## For developers
+
+Python 3.12 or later, FastAPI, SQLAlchemy, Celery and PostgreSQL 18 are in `backend/`. Next.js is in `frontend/`.
+Every business table has PostgreSQL row rules, and the app signs in with a role that cannot bypass them.
+
+Tests need PostgreSQL and Redis on localhost. They erase only databases whose name starts with `dakflow_test`:
+
+```
+docker run -d --name df-pg -p 5432:5432 -e POSTGRES_USER=dakflow_owner -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=dakflow_test \
+  -e APP_DB_PASSWORD=dev -v ./docker/create-app-role.sh:/docker-entrypoint-initdb.d/role.sh postgres:18-alpine
+docker run -d --name df-redis -p 6379:6379 redis:8-alpine
+cd backend && python -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt && pytest -n 4
+```
+
+Browser tests need Playwright and a fresh test copy (part 2, with the admin's password link still unused):
+
+```
+SMTP_HOST=mailpit node e2e/phase1.mjs && SMTP_HOST=mailpit node e2e/phase2.mjs
+```
+
+`e2e/sample.mjs` checks the Netlify sample: `cd frontend && NEXT_PUBLIC_DEMO=1 npm run build && npm start`.

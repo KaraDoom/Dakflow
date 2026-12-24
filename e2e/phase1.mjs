@@ -51,10 +51,8 @@ await me.getByLabel("Address").fill("12 MG Road\nPune 411001"); await me.getByLa
 await me.getByRole("button", { name: "Save settings" }).click(); await me.getByText("Saved.").waitFor(); await shot(me, "settings");
 await me.getByRole("link", { name: "Accounts", exact: true }).click(); await me.getByRole("link", { name: "Connect account" }).click();
 await me.getByLabel("Name for this account").fill("Main"); await me.getByLabel("From name").fill("Meera Foods"); await me.getByLabel("From email").fill(`billing-${id}@example.com`);
-await me.getByLabel("Server", { exact: true }).fill("localhost"); await me.getByLabel("Port").fill("1025"); await shot(me, "smtp-form");
-// Mailpit has no encryption. The form does not offer that, so the test sets it through the same API.
-await me.evaluate(async (email) => { const r = await fetch("/api/smtp", { method: "POST", headers: { "X-DakFlow": "1", "Content-Type": "application/json" }, body: JSON.stringify({ label: "Main", from_name: "Meera Foods", from_email: email, host: "localhost", port: 1025, security: "none", username: "", password: "", daily_limit: 100 }) }); if (!r.ok) throw new Error(await r.text()); }, `billing-${id}@example.com`);
-await me.goto(`${BASE}/app/email-accounts`); await me.getByRole("button", { name: "Test now" }).click(); await me.getByText("Working", { exact: true }).waitFor(); await shot(me, "smtp-list");
+await me.getByRole("button", { name: "Use the test mail server" }).click(); await me.getByLabel("Server", { exact: true }).fill(process.env.SMTP_HOST || "localhost"); await shot(me, "smtp-form");
+await me.getByRole("button", { name: "Save and test" }).click(); await me.getByText("Working", { exact: true }).waitFor(); await shot(me, "smtp-list");
 
 await me.goto(`${BASE}/app/invoices/new`);
 await me.getByRole("button", { name: "Save and review" }).click(); await me.getByText("Client name is empty.").first().waitFor();

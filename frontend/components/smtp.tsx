@@ -1,8 +1,8 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Button, ErrorNote, Field } from "@/components/ui";
-import { api, useAction } from "@/lib/api";
+import { Button, ErrorNote, Field, Note } from "@/components/ui";
+import { api, useAction, useApi } from "@/lib/api";
 
 const START = { label: "", from_name: "", from_email: "", host: "", port: "465", security: "ssl", username: "", password: "", daily_limit: "200",
   imap_host: "", imap_port: "993", imap_username: "", imap_password: "" };
@@ -13,6 +13,7 @@ export function SmtpForm({ start }: { start?: any }) {
   const on = (k: string) => ({ name: k, value: f[k], onChange: (e: any) => setF({ ...f, [k]: e.target.value }) });
   const wrong = (k: string) => error?.field === k ? error.message : undefined;
   const kept = start ? "Leave empty to keep the saved password. It is never shown." : "Stored encrypted and never shown again.";
+  const me = useApi("/me");
   const save = (e: React.FormEvent) => { e.preventDefault(); run(async () => {
     const body: any = {};
     for (const k of Object.keys(START)) body[k] = f[k];
@@ -28,6 +29,8 @@ export function SmtpForm({ start }: { start?: any }) {
     <div className="two"><Field label="From name" error={wrong("from_name")}><input {...on("from_name")} /></Field>
       <Field label="From email" error={wrong("from_email")}><input {...on("from_email")} type="email" autoComplete="off" /></Field></div>
     <h2>Outgoing server (SMTP)</h2>
+    {me.data?.test_mail && <Note><span>This is a test copy of DakFlow. Its test mail server catches every email, so nothing reaches real people.</span>
+      <Button onClick={() => setF({ ...f, host: "mailpit", port: "1025", security: "none", username: "", password: "" })}>Use the test mail server</Button></Note>}
     <Field label="Server" help="Your email provider lists this in its help pages." error={wrong("host")}><input {...on("host")} autoCapitalize="none" autoComplete="off" placeholder="smtp.example.com" /></Field>
     <div className="two">
       <Field label="Security" error={wrong("security")}><select value={f.security} onChange={(e) => setF({ ...f, security: e.target.value, port: e.target.value === "ssl" ? "465" : "587" })}>

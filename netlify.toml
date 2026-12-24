@@ -1,0 +1,11 @@
+# The sample version: made-up data, no login, no API, sends nothing.
+# The real app needs a server (see README.md) and always needs a login.
+[build]
+  base = "frontend"
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NEXT_PUBLIC_DEMO = "1"
+  NODE_VERSION = "22"
+  NEXT_TELEMETRY_DISABLED = "1"

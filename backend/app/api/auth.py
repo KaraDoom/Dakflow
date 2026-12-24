@@ -38,7 +38,7 @@ class Code(BaseModel):
     code: str = Field(min_length=6, max_length=8)
 
 
-def send_password_link(s, person: User | Admin, *, first: bool) -> None:
+def send_password_link(s, person: User | Admin, *, first: bool) -> bool:
     """A single-use link. Older unused links stop working. The link goes only to the person, never to the admin panel."""
     column = AuthToken.admin_id if isinstance(person, Admin) else AuthToken.user_id
     s.execute(update(AuthToken).where(column == person.id, AuthToken.used_at.is_(None)).values(used_at=now()))
@@ -51,9 +51,9 @@ def send_password_link(s, person: User | Admin, *, first: bool) -> None:
         subject, intro, valid = "Set your DakFlow password", "Your DakFlow account is ready. Choose your password here:", "48 hours"
     else:
         subject, intro, valid = "Reset your DakFlow password", "Choose a new password here:", "1 hour"
-    start_task(system_email, person.email, subject,
-               f"Hello,\n\n{intro}\n{link}\n\nThe link works once and expires in {valid}. "
-               "If you did not expect this, ignore this email.\n")
+    return start_task(system_email, person.email, subject,
+                      f"Hello,\n\n{intro}\n{link}\n\nThe link works once and expires in {valid}. "
+                      "If you did not expect this, ignore this email.\n")
 
 
 @router.post("/auth/login")
@@ -76,7 +76,7 @@ def me(business_id: BusinessId):
         name, status, email = s.execute(select(Business.name, Business.status, User.email)
                                         .join(User, User.business_id == Business.id)
                                         .where(Business.id == business_id)).one()
-        return {"business": name, "status": status, "email": email}
+        return {"business": name, "status": status, "email": email, "test_mail": settings().allow_private_smtp}
 
 
 @router.post("/auth/logout")
