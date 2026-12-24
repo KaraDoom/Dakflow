@@ -1,4 +1,5 @@
 """One business must never reach another's data, through the API or through the database."""
+from datetime import timedelta
 from uuid import uuid4
 
 import pytest
@@ -8,6 +9,7 @@ from sqlalchemy.exc import DBAPIError
 from app.db import new_session, system_session, tenant_session
 from app.models import SYSTEM_TABLES, TENANT_TABLES, Base, Business, Invoice
 from app.sender import run_account
+from app.timeutil import now
 from conftest import Client, Tenant
 
 
@@ -19,6 +21,33 @@ def pair(smtp):
     run_account(a.account)
     a.draft = a.invoice()
     return a, b
+
+
+def private_tries(a):
+    """Appointment and invitation routes, in an order in which all of them work for the owner."""
+    start = (now() + timedelta(days=9)).replace(microsecond=0)
+    service = a.http.post("/api/services", json={"name": "Haircut", "minutes": 30}).json()["id"]
+    appt = a.http.post("/api/appointments", json={
+        "key": uuid4().hex, "service_id": service, "start": start.isoformat(), "smtp_account_id": str(a.account),
+        "client_name": "Ravi", "client_email": "c@example.org"}).json()["id"]
+    event = {"title": "Opening", "starts_at": start.isoformat(), "place": "Pune"}
+    inv = a.http.post("/api/invitations", json={"key": uuid4().hex, "invitation": event}).json()["id"]
+    token = a.http.get(f"/api/invitations/{inv}").json()["url"].split("/v/")[1]
+    Client().post(f"/api/public/invitations/{token}/rsvp", json={"name": "Meera", "contact": "9876543210", "answer": "yes"})
+    guest = a.http.get(f"/api/invitations/{inv}/guests").json()["rows"][0]["id"]
+    reminder = next(x.id for x in a.sends() if x.kind == "reminder")
+    return [
+        ("PUT", f"/api/services/{service}", {"name": "Haircut", "minutes": 30}),
+        ("GET", f"/api/appointments/{appt}", None),
+        ("POST", f"/api/emails/{reminder}/cancel", None),
+        ("POST", f"/api/appointments/{appt}/move", {"start": (start + timedelta(days=1)).isoformat()}),
+        ("POST", f"/api/appointments/{appt}/cancel", None),
+        ("GET", f"/api/invitations/{inv}", None), ("PUT", f"/api/invitations/{inv}", event),
+        ("GET", f"/api/invitations/{inv}/guests", None), ("GET", f"/api/invitations/{inv}/guests.csv", None),
+        ("DELETE", f"/api/invitations/{inv}/guests/{guest}", None), ("POST", f"/api/invitations/{inv}/rsvp", {"open": True}),
+        ("DELETE", f"/api/invitations/{inv}/image", None),
+        ("POST", f"/api/invitations/{inv}/send", {"key": uuid4().hex, "smtp_account_id": str(a.account), "emails": "z@example.org"}),
+    ]
 
 
 def test_api_hides_other_businesses(pair):
@@ -38,6 +67,10 @@ def test_api_hides_other_businesses(pair):
     ]
     for method, url, json in tries:
         assert b.http.request(method, url, json=json).status_code == 404, (method, url)
+    for method, url, json in private_tries(a):
+        r = b.http.request(method, url, json=json)
+        assert r.status_code == 404, (method, url, r.text)
+        assert a.http.request(method, url, json=json).status_code == 200, (method, url)  # the owner can
     # Another business's invoice or email account cannot be used in a send either.
     assert b.send(a.draft).status_code == 404
     mine = b.invoice()
@@ -46,6 +79,7 @@ def test_api_hides_other_businesses(pair):
     assert b.http.get("/api/smtp").json()[0]["id"] == str(b.account)
     assert [r["id"] for r in b.http.get("/api/invoices").json()["rows"]] == [mine]
     assert b.http.get("/api/emails").json()["rows"] == []
+    assert b.http.get("/api/appointments").json()["rows"] == [] and b.http.get("/api/invitations").json()["rows"] == []
     assert b.usage()["used"] == 0 and a.usage()["used"] == 1
 
 
@@ -87,7 +121,8 @@ def test_app_role_cannot_bypass_rules():
 
 def test_signed_out_and_wrong_role_are_refused(tenant, admin):
     nobody = Client()
-    for url in ("/api/dashboard", "/api/invoices", "/api/smtp", "/api/usage", "/api/settings", "/api/emails"):
+    for url in ("/api/dashboard", "/api/invoices", "/api/smtp", "/api/usage", "/api/settings", "/api/emails",
+                "/api/appointments", "/api/calendar", "/api/invitations"):
         assert nobody.get(url).status_code == 401
         assert admin.get(url).status_code == 401
     for url in ("dashboard", "applications", "customers", "payments", "sending-health", "abuse", "activity"):

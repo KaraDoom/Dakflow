@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><body style="margin:0;padding:24px 12px;background:#f7f4f2;font-family:Arial,Helvetica,sans-serif;color:#26201c">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#fffdfb;border:1px solid #ddd6d1;border-radius:8px">
+<tr><td style="padding:28px">
+<p style="margin:0 0 20px;font-size:15px;color:#6b625d">{{ business }}</p>
+<p style="margin:0 0 16px;font-size:24px;line-height:1.25;font-weight:bold">{{ heading }}</p>
+{% for line in lines %}
+<p style="margin:0 0 6px;font-size:16px;line-height:1.5">{{ line }}</p>
+{% endfor %}
+{% if body %}
+<p style="margin:16px 0 0;font-size:16px;line-height:1.5;white-space:pre-line">{{ body }}</p>
+{% endif %}
+<p style="margin:24px 0"><a href="{{ url }}" style="display:inline-block;background:#26201c;color:#fffdfb;text-decoration:none;font-size:16px;padding:13px 22px;border-radius:8px">{{ button }}</a></p>
+<p style="margin:0;font-size:14px;line-height:1.5;color:#6b625d">Questions? Contact {{ business }} at {{ contact }}.</p>
+</td></tr></table>
+<p style="max-width:520px;margin:16px auto 0;font-size:12px;line-height:1.5;color:#6b625d"><a href="{{ optout }}" style="color:#6b625d">Stop emails from {{ business }}</a></p>
+</td></tr></table></body></html>

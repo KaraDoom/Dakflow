@@ -4,17 +4,16 @@ import re
 import secrets
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
-from email.utils import make_msgid
 from typing import Annotated
 from uuid import UUID, uuid4
 
 from pydantic import AfterValidator, BaseModel, EmailStr, Field, TypeAdapter, ValidationError, field_validator, model_validator
 from sqlalchemy import func, select
 
-from . import ledger
+from . import ledger, sender
 from .config import limits
 from .errors import Problem
-from .models import Batch, Business, Invoice, InvoiceItem, RequestKey, Send, SmtpAccount, Suppression
+from .models import Batch, Business, Invoice, InvoiceItem, RequestKey, Send, SmtpAccount
 from .render import make_file
 from .timeutil import today
 
@@ -105,7 +104,7 @@ def create(s, biz: Business, data: InvoiceIn) -> Invoice:
 
 def _never_sent(s, inv: Invoice) -> bool:
     return not s.scalar(select(func.count()).select_from(Send).where(
-        Send.invoice_id == inv.id, Send.status != "failed"))
+        Send.invoice_id == inv.id, Send.status.not_in(["failed", "cancelled"])))
 
 
 def update(s, inv: Invoice, data: InvoiceIn) -> None:
@@ -121,19 +120,15 @@ def delete(s, inv: Invoice) -> None:
 
 
 def queue(s, biz: Business, account: SmtpAccount, invoice_ids: list[UUID]) -> Batch:
-    """Queue one email per invoice and hold the emails. The business must be locked."""
+    """Queue one email per invoice. The business must be locked."""
     if biz.status != "active":
         raise Problem("Your account is suspended. Contact us.", 403)
-    if account.deleted_at or account.status != "ok":
-        raise Problem("Test this email account before sending with it.", 409)
     ids = list(dict.fromkeys(invoice_ids))
     invoices = {i.id: i for i in s.scalars(select(Invoice).where(
         Invoice.business_id == biz.id, Invoice.id.in_(ids)).with_for_update())}
     if len(invoices) != len(ids):
         raise Problem("One of these invoices was not found.", 404)
-    emails = {i.client_email for i in invoices.values()}
-    blocked = dict(s.execute(select(Suppression.email, Suppression.reason).where(
-        Suppression.business_id == biz.id, Suppression.email.in_(emails))).all())
+    blocked = sender.blocked_emails(s, biz.id, [i.client_email for i in invoices.values()])
     for inv in invoices.values():
         if inv.taken_down_at:
             raise Problem(f"Invoice {inv.number} was taken down and cannot be sent.", 409)
@@ -143,10 +138,6 @@ def queue(s, biz: Business, account: SmtpAccount, invoice_ids: list[UUID]) -> Ba
             why = "opted out of your emails" if blocked[inv.client_email] == "opt_out" else "bounced before"
             raise Problem(f"{inv.client_email} {why}, so invoice {inv.number} cannot be emailed. "
                           "Remove it, or download the PDF and share it another way.", 409)
-    batch = Batch(id=uuid4(), business_id=biz.id, smtp_account_id=account.id, size=len(ids))
-    s.add(batch)
-    s.flush()
-    domain = account.from_email.split("@")[1]
     sends = []
     for invoice_id in ids:
         inv = invoices[invoice_id]
@@ -158,14 +149,9 @@ def queue(s, biz: Business, account: SmtpAccount, invoice_ids: list[UUID]) -> Ba
             s.add(f)
             s.flush()
             file_id = f.id
-        sends.append(Send(id=uuid4(), business_id=biz.id, batch_id=batch.id, smtp_account_id=account.id,
-                          invoice_id=inv.id, file_id=file_id, to_email=inv.client_email,
-                          message_id=make_msgid(domain=domain)))
+        sends.append({"kind": "invoice", "invoice_id": inv.id, "file_id": file_id, "to_email": inv.client_email})
         inv.status = "queued"
-    s.add_all(sends)
-    s.flush()
-    ledger.hold(s, biz.id, [x.id for x in sends])
-    return batch
+    return sender.queue(s, account, sends)
 
 
 # --- CSV ---------------------------------------------------------------------------------
@@ -212,15 +198,15 @@ def read_csv(content: str) -> tuple[list[str], list[dict[str, str]]]:
     return headers, [dict(zip(headers, (c.strip() for c in r + [""] * len(headers)))) for r in rows[1:]]
 
 
-def guess_mapping(headers: list[str]) -> dict[str, str]:
+def guess_mapping(headers: list[str], fields: dict = FIELDS) -> dict[str, str]:
     left = {h.lower().replace("_", " ").strip(): h for h in headers}
     out = {}
-    for field, (_, _, names) in FIELDS.items():
+    for field, (_, _, names) in fields.items():
         out[field] = next((left.pop(n) for n in names if n in left), "")
     return out
 
 
-def _date(value: str, label: str) -> date | None:
+def parse_date(value: str, label: str) -> date | None:
     if not value:
         return None
     for f in DATE_FORMATS:
@@ -252,7 +238,7 @@ def parse_row(row: dict[str, str], mapping: dict[str, str]) -> tuple[InvoiceIn |
             continue
         try:
             if field in ("issue_date", "due_date"):
-                values[field] = _date(value, label)
+                values[field] = parse_date(value, label)
             elif field in ("unit_price", "quantity"):
                 values[field] = _number(value or "1", label)
             else:
@@ -298,16 +284,20 @@ def explain(error: dict) -> str:
     return f"{label} is not valid."
 
 
-def preview(content: str, mapping: dict[str, str]) -> list[dict]:
+def mapped_rows(content: str, mapping: dict[str, str], fields: dict) -> list[dict[str, str]]:
     headers, rows = read_csv(content)
     unknown = [v for v in mapping.values() if v and v not in headers]
     if unknown:
         raise Problem(f"The file has no column called “{unknown[0]}”.")
-    missing = [label for f, (label, required, _) in FIELDS.items() if required and not mapping.get(f)]
+    missing = [label for f, (label, required, _) in fields.items() if required and not mapping.get(f)]
     if missing:
         raise Problem(f"Choose a column for: {', '.join(missing)}.")
+    return rows
+
+
+def preview(content: str, mapping: dict[str, str]) -> list[dict]:
     out = []
-    for n, row in enumerate(rows, start=2):
+    for n, row in enumerate(mapped_rows(content, mapping, FIELDS), start=2):
         data, errors = parse_row(row, mapping)
         out.append({"row": n, "errors": errors, "data": data})
     return out

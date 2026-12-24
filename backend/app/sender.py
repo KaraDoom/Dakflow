@@ -10,22 +10,24 @@ import smtplib
 import time
 from dataclasses import dataclass
 from datetime import timedelta
-from uuid import UUID
+from email.utils import make_msgid
+from uuid import UUID, uuid4
 
-from sqlalchemy import func, select, text
+from sqlalchemy import case, func, or_, select, text
 
 from . import activity, ledger
 from .config import limits
 from .db import engine, system_session
 from .errors import Problem
-from .models import Allowance, Batch, Business, Control, Invoice, InvoiceFile, Send, SmtpAccount, Suppression
+from .messages import build
+from .models import Allowance, Appointment, Batch, Business, Control, Invoice, Send, SmtpAccount, Suppression
 from .net import PinnedSMTP
-from .render import invoice_email
 from .security import decrypt
 from .timeutil import day_start, next_day_start, now
 
 log = logging.getLogger(__name__)
 
+TOO_LATE = "Not sent: the appointment had already started"
 MAX_ATTEMPTS = 3
 STUCK_AFTER = timedelta(minutes=10)
 QUOTA = re.compile(r"5\.4\.5|daily.{0,30}(limit|quota)|sending (limit|quota)|quota exceeded", re.I)
@@ -91,7 +93,7 @@ def refresh_invoice_status(s, invoice_id: UUID) -> None:
         if state in states:
             invoice.status = status
             return
-    invoice.status = "draft"
+    invoice.status = "draft"  # nothing was sent, or it was cancelled in time
 
 
 def sent_today(s, column, value) -> int:
@@ -106,7 +108,38 @@ def finish(s, send: Send, status: str, code=None, response="") -> None:
     s.flush()
     if status != "unknown":
         ledger.settle(s, send.business_id, send.id, accepted=status == "accepted")
-    refresh_invoice_status(s, send.invoice_id)
+    if send.invoice_id:
+        refresh_invoice_status(s, send.invoice_id)
+
+
+def queue(s, account: SmtpAccount, sends: list[dict]) -> Batch:
+    """Queue emails as one batch and hold one email for each. The business must be locked."""
+    usable_account(s, account.id)
+    batch = Batch(id=uuid4(), business_id=account.business_id, smtp_account_id=account.id, size=len(sends))
+    s.add(batch)
+    s.flush()
+    domain = account.from_email.split("@")[1]
+    rows = [Send(id=uuid4(), business_id=account.business_id, batch_id=batch.id, smtp_account_id=account.id,
+                 message_id=make_msgid(domain=domain), **values) for values in sends]
+    s.add_all(rows)
+    s.flush()
+    ledger.hold(s, account.business_id, [x.id for x in rows])
+    return batch
+
+
+def blocked_emails(s, business_id: UUID, emails) -> dict[str, str]:
+    """Addresses that must not be emailed, and why."""
+    return dict(s.execute(select(Suppression.email, Suppression.reason).where(
+        Suppression.business_id == business_id, Suppression.email.in_(set(emails)))).all())
+
+
+def usable_account(s, account_id: UUID | None) -> SmtpAccount:
+    account = s.get(SmtpAccount, account_id) if account_id else None
+    if not account or account.deleted_at:
+        raise Problem("Choose an email account to send from.", 404)
+    if account.status != "ok":
+        raise Problem("Test this email account before sending with it.", 409)
+    return account
 
 
 def suppress(s, business_id, email, reason) -> None:
@@ -153,17 +186,21 @@ def claim(account_id: UUID) -> UUID | None:
                 select(Send).join(Batch, Batch.id == Send.batch_id)
                 .where(Send.smtp_account_id == account_id, Send.status == "queued", Batch.paused_reason == "",
                        (Send.not_before.is_(None)) | (Send.not_before <= now()))
-                .order_by(Send.created_at, Send.id).limit(1).with_for_update(of=Send, skip_locked=True))
+                # Reminders have a deadline, so they go first.
+                .order_by(case((Send.kind == "reminder", 0), else_=1), Send.created_at, Send.id).limit(1).with_for_update(of=Send, skip_locked=True))
             if not send:
                 return None
+            if send.kind == "reminder" and s.get_one(Appointment, send.appointment_id).starts_at <= now():
+                finish(s, send, "failed", response=TOO_LATE)
+                s.commit()
+                continue
             if sent_today(s, Send.business_id, biz.id) >= biz.daily_limit:
                 return None
             if sent_today(s, Send.smtp_account_id, account_id) >= account.daily_limit:
                 account.paused_until, account.pause_reason = next_day_start(), "daily limit"
                 s.commit()
                 return None
-            blocked = s.scalar(select(Suppression.reason).where(
-                Suppression.business_id == biz.id, Suppression.email == send.to_email))
+            blocked = blocked_emails(s, biz.id, [send.to_email]).get(send.to_email)
             if blocked:
                 finish(s, send, "failed", response="Not sent: this person "
                        + ("opted out of your emails" if blocked == "opt_out" else "has an address that bounced before"))
@@ -267,8 +304,7 @@ def run_account(account_id: UUID, seconds: float = 50) -> bool:
                 try:
                     with system_session() as s:
                         send = s.get_one(Send, send_id)
-                        data = invoice_email(account, s.get_one(Invoice, send.invoice_id),
-                                             s.get_one(InvoiceFile, send.file_id), send)
+                        data = build(s, account, send)
                         recipient = send.to_email
                 except Exception as e:  # nothing has reached the server yet
                     log.exception("could not prepare send %s", send_id)
@@ -300,6 +336,21 @@ def mark_stuck() -> int:
     return len(stuck)
 
 
+def drop_late_reminders() -> int:
+    """Reminders that were still waiting (stopped, paused or over a limit) when the appointment began."""
+    with system_session() as s:
+        late = s.execute(select(Send.id, Send.business_id).join(Appointment, Appointment.id == Send.appointment_id).where(
+            Send.kind == "reminder", Send.status == "queued", Appointment.starts_at <= now())).all()
+        for send_id, business_id in late:
+            ledger.lock_business(s, business_id)
+            send = s.scalars(select(Send).where(Send.id == send_id).with_for_update()
+                             .execution_options(populate_existing=True)).one()
+            if send.status == "queued":
+                finish(s, send, "failed", response=TOO_LATE)
+            s.commit()
+    return len(late)
+
+
 def resolve_unknown(s, send: Send, was_sent: bool) -> None:
     """The customer checked and tells us what happened. The business must be locked."""
     if send.status != "unknown":
@@ -312,7 +363,7 @@ def due_accounts() -> list[UUID]:
     with system_session() as s:
         return list(s.scalars(
             select(Send.smtp_account_id).join(SmtpAccount, SmtpAccount.id == Send.smtp_account_id)
-            .where(Send.status == "queued", SmtpAccount.status == "ok",
+            .where(Send.status == "queued", SmtpAccount.status == "ok", or_(Send.not_before.is_(None), Send.not_before <= now()),
                    (SmtpAccount.paused_until.is_(None)) | (SmtpAccount.paused_until <= now())).distinct()))
 
 

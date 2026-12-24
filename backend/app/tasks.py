@@ -34,8 +34,9 @@ def send_account(account_id: str):
 
 @celery.task
 def stuck():
-    from .sender import mark_stuck
+    from .sender import drop_late_reminders, mark_stuck
     mark_stuck()
+    drop_late_reminders()
 
 
 @celery.task

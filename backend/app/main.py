@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from .api import admin, auth, business, public
+from .api import admin, appointments, auth, business, invitations, public
 from .config import settings
 from .db import system_session
 from .errors import Problem
@@ -55,7 +55,7 @@ def health():
     return {"ok": True}
 
 
-for module in (auth, public, business, admin):
+for module in (auth, public, business, appointments, invitations, admin):
     app.include_router(module.router, prefix="/api")
 
 settings()  # fail at start-up, not at the first request, if a setting is wrong

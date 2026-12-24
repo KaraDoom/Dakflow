@@ -4,9 +4,9 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import (
     BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, ForeignKeyConstraint, Identity,
-    Index, Integer, LargeBinary, Numeric, String, Text, UniqueConstraint, func, text,
+    Index, Integer, LargeBinary, Numeric, String, Text, UniqueConstraint, func, literal_column, text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, ExcludeConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 TS = DateTime(timezone=True)
@@ -301,8 +301,11 @@ class Send(Base):
     business_id: Mapped[UUID] = biz_fk()
     batch_id: Mapped[UUID]
     smtp_account_id: Mapped[UUID]
-    invoice_id: Mapped[UUID]
-    file_id: Mapped[UUID]
+    kind: Mapped[str] = mapped_column(String(12), default="invoice")
+    invoice_id: Mapped[UUID | None]
+    file_id: Mapped[UUID | None]
+    appointment_id: Mapped[UUID | None]
+    invitation_id: Mapped[UUID | None]
     to_email: Mapped[str]
     status: Mapped[str] = mapped_column(String(10), default="queued")
     attempts: Mapped[int] = mapped_column(default=0)
@@ -322,13 +325,122 @@ class Send(Base):
         ForeignKeyConstraint(["business_id", "smtp_account_id"], ["smtp_accounts.business_id", "smtp_accounts.id"]),
         ForeignKeyConstraint(["business_id", "invoice_id"], ["invoices.business_id", "invoices.id"]),
         ForeignKeyConstraint(["business_id", "file_id"], ["invoice_files.business_id", "invoice_files.id"]),
-        CheckConstraint("status in ('queued','sending','accepted','failed','unknown')"),
+        ForeignKeyConstraint(["business_id", "appointment_id"], ["appointments.business_id", "appointments.id"]),
+        ForeignKeyConstraint(["business_id", "invitation_id"], ["invitations.business_id", "invitations.id"]),
+        CheckConstraint("status in ('queued','sending','accepted','failed','unknown','cancelled')", name="sends_status"),
+        CheckConstraint("kind in ('invoice','booking','change','cancel','reminder','kept','invitation')", name="sends_kind"),
+        CheckConstraint("num_nonnulls(invoice_id, appointment_id, invitation_id) = 1 "
+                        "AND (invoice_id IS NULL) = (file_id IS NULL)", name="sends_subject"),
+        # One reminder per appointment, and one open invitation per guest.
+        Index("sends_one_reminder", "appointment_id", unique=True,
+              postgresql_where=text("kind = 'reminder' and status <> 'cancelled'")),
+        Index("sends_one_invitation", "invitation_id", "to_email", unique=True,
+              postgresql_where=text("status in ('queued','sending','unknown','accepted')")),
         # An invoice cannot be queued twice at once, even from two browser tabs.
         Index("sends_one_open", "invoice_id", unique=True,
               postgresql_where=text("status in ('queued','sending','unknown')")),
         Index("sends_queue", "smtp_account_id", "status", "created_at"),
         Index("sends_day", "business_id", "claimed_at"),
         Index("sends_batch", "batch_id"),
+    )
+
+
+class Calendar(Base):
+    """One per business."""
+    __tablename__ = "calendars"
+    business_id: Mapped[UUID] = mapped_column(ForeignKey("businesses.id"), primary_key=True)
+    public_token: Mapped[str] = mapped_column(unique=True)
+    enabled: Mapped[bool] = mapped_column(default=False)
+    timezone: Mapped[str] = mapped_column(default="Asia/Kolkata")
+    smtp_account_id: Mapped[UUID | None]
+    # Seven lists, Monday first, each with [from, to] pairs such as ["10:00", "18:00"].
+    hours: Mapped[list]
+    taken_down_at: Mapped[datetime | None]
+    __table_args__ = (
+        ForeignKeyConstraint(["business_id", "smtp_account_id"], ["smtp_accounts.business_id", "smtp_accounts.id"]),
+    )
+
+
+class Service(Base):
+    __tablename__ = "services"
+    id: Mapped[UUID] = pk()
+    business_id: Mapped[UUID] = biz_fk()
+    name: Mapped[str]
+    minutes: Mapped[int]
+    active: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = now_col()
+    __table_args__ = (UniqueConstraint("business_id", "id"), CheckConstraint("minutes between 5 and 720"))
+
+
+class BlockedDate(Base):
+    __tablename__ = "blocked_dates"
+    business_id: Mapped[UUID] = mapped_column(ForeignKey("businesses.id"), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    note: Mapped[str] = mapped_column(default="")
+
+
+class Appointment(Base):
+    __tablename__ = "appointments"
+    id: Mapped[UUID] = pk()
+    business_id: Mapped[UUID] = biz_fk()
+    service_id: Mapped[UUID]
+    service_name: Mapped[str]
+    starts_at: Mapped[datetime]
+    ends_at: Mapped[datetime]
+    client_name: Mapped[str]
+    client_email: Mapped[str]
+    client_phone: Mapped[str] = mapped_column(default="")
+    note: Mapped[str] = mapped_column(default="")
+    source: Mapped[str] = mapped_column(String(6))
+    status: Mapped[str] = mapped_column(String(10), default="booked")
+    requested_start: Mapped[datetime | None]
+    sequence: Mapped[int] = mapped_column(default=0)
+    email_problem: Mapped[str] = mapped_column(default="")
+    public_token: Mapped[str] = mapped_column(unique=True)
+    taken_down_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = now_col()
+    __table_args__ = (
+        UniqueConstraint("business_id", "id"),
+        ForeignKeyConstraint(["business_id", "service_id"], ["services.business_id", "services.id"]),
+        CheckConstraint("status in ('booked','confirmed','cancelled')"),
+        CheckConstraint("source in ('link','form','csv')"),
+        CheckConstraint("ends_at > starts_at"),
+        # The database itself refuses two appointments at the same time in one calendar.
+        ExcludeConstraint(("business_id", "="), (func.tstzrange(literal_column("starts_at"), literal_column("ends_at")), "&&"),
+                          where=text("status <> 'cancelled'"), using="gist", name="appointments_no_overlap"),
+    )
+
+
+class Invitation(Base):
+    __tablename__ = "invitations"
+    id: Mapped[UUID] = pk()
+    business_id: Mapped[UUID] = biz_fk()
+    title: Mapped[str]
+    starts_at: Mapped[datetime]
+    place: Mapped[str]
+    message: Mapped[str] = mapped_column(default="")
+    image: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    rsvp_open: Mapped[bool] = mapped_column(default=True)
+    public_token: Mapped[str] = mapped_column(unique=True)
+    taken_down_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = now_col()
+    __table_args__ = (UniqueConstraint("business_id", "id"),)
+
+
+class Rsvp(Base):
+    __tablename__ = "rsvps"
+    id: Mapped[UUID] = pk()
+    business_id: Mapped[UUID] = biz_fk()
+    invitation_id: Mapped[UUID]
+    name: Mapped[str]
+    contact: Mapped[str]
+    answer: Mapped[str] = mapped_column(String(5))
+    guests: Mapped[int]
+    updated_at: Mapped[datetime] = now_col()
+    __table_args__ = (
+        ForeignKeyConstraint(["business_id", "invitation_id"], ["invitations.business_id", "invitations.id"], ondelete="CASCADE"),
+        UniqueConstraint("invitation_id", "contact"),
+        CheckConstraint("answer in ('yes','no','maybe')"), CheckConstraint("guests between 0 and 50"),
     )
 
 
@@ -355,7 +467,9 @@ class AbuseReport(Base):
     __tablename__ = "abuse_reports"
     id: Mapped[UUID] = pk()
     page_url: Mapped[str]
-    invoice_id: Mapped[UUID | None] = mapped_column(ForeignKey("invoices.id", ondelete="SET NULL"))
+    # What the address points to: invoice, appointment, invitation or booking. Empty if not recognised.
+    target_kind: Mapped[str] = mapped_column(String(12), default="")
+    target_id: Mapped[UUID | None]
     business_id: Mapped[UUID | None] = mapped_column(ForeignKey("businesses.id"))
     reason: Mapped[str]
     details: Mapped[str] = mapped_column(default="")
@@ -387,6 +501,8 @@ TENANT_TABLES = {
     "ledger": "business_id", "smtp_accounts": "business_id", "invoices": "business_id",
     "invoice_items": "business_id", "invoice_files": "business_id", "batches": "business_id", "sends": "business_id",
     "suppressions": "business_id", "request_keys": "business_id",
+    "calendars": "business_id", "services": "business_id", "blocked_dates": "business_id", "appointments": "business_id",
+    "invitations": "business_id", "rsvps": "business_id",
 }
 # Tables a customer session must never read.
 SYSTEM_TABLES = ["users", "admins", "auth_tokens", "sessions", "applications", "abuse_reports", "activity"]

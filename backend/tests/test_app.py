@@ -82,8 +82,8 @@ def test_from_application_to_paid_invoice(smtp, admin, outbox):
     # Abuse report, then take the page down.
     assert visitor.post("/api/public/abuse", json={"page_url": url, "reason": "scam"}).status_code == 200
     report = admin.get("/api/admin/abuse").json()["rows"][0]
-    assert report["invoice_id"] == inv
-    admin.post(f"/api/admin/invoices/{inv}/take-down", json={"down": True})
+    assert report["page_kind"] == "invoice" and inv in report["take_down_url"]
+    admin.post(f"/api/admin/pages/invoice/{inv}/take-down", json={"down": True})
     assert visitor.get(f"/api/public/invoices/{token}").status_code == 404
     assert visitor.get(f"/api/public/invoices/{token}/pdf").status_code == 404
 

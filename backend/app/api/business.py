@@ -4,20 +4,20 @@ import io
 import re
 import secrets
 import smtplib
-from datetime import date
+from datetime import date, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, File, Query, Response, UploadFile
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 
 from .. import activity, bounces, domaincheck, invoicing, ledger, sender
 from ..config import settings
 from ..errors import Problem
 from ..invoicing import Email, InvoiceIn
-from ..models import (Batch, Business, Invoice, InvoiceFile, LedgerEntry, Payment, Send, SmtpAccount,
+from ..models import (Appointment, Batch, Business, Calendar, Invitation, Invoice, InvoiceFile, LedgerEntry, Payment, Send, SmtpAccount,
                       Suppression)
 from ..net import IMAP_PORTS, SMTP_PORTS
 from ..render import invoice_url, make_file, pdf_name
@@ -27,6 +27,7 @@ from ..timeutil import now, today
 from .common import BusinessId, TenantDb, find, page, rate_limit, start_task, usage_of
 
 router = APIRouter()
+NEVER_SENT = ("failed", "cancelled")
 Key = Annotated[str, Field(min_length=8, max_length=80)]
 
 
@@ -42,7 +43,24 @@ def dashboard(s: TenantDb, business_id: BusinessId):
     accounts = s.scalars(select(SmtpAccount).where(SmtpAccount.deleted_at.is_(None))).all()
     paused = s.scalar(select(func.count()).select_from(Batch).where(Batch.paused_reason != ""))
     recent = s.scalars(select(Invoice).order_by(Invoice.created_at.desc(), Invoice.number.desc()).limit(6)).all()
+    # Reminders that did not get through, until two days after the appointment.
+    missed = s.execute(select(Appointment, Send).outerjoin(Send, and_(
+        Send.appointment_id == Appointment.id, Send.kind == "reminder", Send.status != "cancelled")).where(
+        Appointment.status != "cancelled", Appointment.starts_at > now() - timedelta(days=2),
+        or_(Send.status.in_(["failed", "unknown"]), Send.bounced_at.is_not(None),
+            and_(Send.id.is_(None), Appointment.email_problem != ""))).order_by(Appointment.starts_at).limit(10)).all()
+    coming = select(Appointment).where(Appointment.starts_at > now(), Appointment.status != "cancelled")
+    calendar = s.get(Calendar, business_id)
     return {
+        "missed_reminders": [{"id": a.id, "client": a.client_name, "phone": a.client_phone, "starts_at": a.starts_at,
+                              "why": (x.bounce_detail or "The email came back") if x and x.bounced_at
+                              else x.server_response if x else a.email_problem} for a, x in missed],
+        "time_requests": s.scalar(select(func.count()).select_from(
+            coming.where(Appointment.requested_start.is_not(None)).subquery())),
+        "coming": [{"id": a.id, "service": a.service_name, "client_name": a.client_name, "starts_at": a.starts_at,
+                    "status": a.status} for a in s.scalars(coming.order_by(Appointment.starts_at).limit(5))],
+        "timezone": calendar.timezone if calendar else "Asia/Kolkata",
+        "unclear": s.scalar(select(func.count()).select_from(Send).where(Send.status == "unknown")),
         "usage": usage, "unpaid": unpaid, "unpaid_total": f"{unpaid_total:.2f}", "counts": counts,
         "smtp_ready": any(a.status == "ok" for a in accounts), "smtp_count": len(accounts),
         "smtp_problem": next((a.label for a in accounts if a.status == "failed"), None),
@@ -55,12 +73,12 @@ def dashboard(s: TenantDb, business_id: BusinessId):
 @router.get("/usage")
 def usage(s: TenantDb, business_id: BusinessId, p: int = 1):
     summary = usage_of(s, business_id)
-    rows, more = page(s, select(LedgerEntry, Invoice.number).outerjoin(Send, Send.id == LedgerEntry.send_id)
-                      .outerjoin(Invoice, Invoice.id == Send.invoice_id).order_by(LedgerEntry.id.desc()), p)
+    rows, more = page(s, _with_subject(select(LedgerEntry, SUBJECT).outerjoin(Send, Send.id == LedgerEntry.send_id))
+                      .order_by(LedgerEntry.id.desc()), p)
     payments = s.scalars(select(Payment).order_by(Payment.created_at.desc()).limit(24)).all()
     return {"usage": summary, "more": more,
             "history": [{"id": e.id, "at": e.created_at, "kind": e.kind, "available": e.available, "held": e.held,
-                         "used": e.used, "note": e.note, "invoice": number} for e, number in rows],
+                         "used": e.used, "note": e.note, "about": about} for e, about in rows],
             "payments": [{"id": x.id, "kind": x.kind, "plan": x.plan_code, "interval": x.interval, "amount": x.amount,
                           "paid_on": x.paid_on, "method": x.method, "reference": x.reference} for x in payments]}
 
@@ -109,22 +127,28 @@ def save_settings(data: SettingsIn, s: TenantDb, business_id: BusinessId):
     return {"ok": True}
 
 
-@router.post("/settings/logo")
-def upload_logo(s: TenantDb, business_id: BusinessId, file: Annotated[UploadFile, File()]):
+def picture(file: UploadFile, size: tuple[int, int], form: str) -> bytes:
     raw = file.file.read(2 * 1024 * 1024 + 1)
     if len(raw) > 2 * 1024 * 1024:
-        raise Problem("The logo must be smaller than 2 MB.")
+        raise Problem("The picture must be smaller than 2 MB.")
     try:
         with Image.open(io.BytesIO(raw), formats=["PNG", "JPEG", "WEBP"]) as image:
             if image.width * image.height > 25_000_000:
-                raise Problem("The logo is too large. Use a picture up to 5000 pixels wide.")
-            image = image.convert("RGBA")
-            image.thumbnail((480, 240))
+                raise Problem("The picture is too large. Use one up to 5000 pixels wide.")
+            image = ImageOps.exif_transpose(image).convert("RGBA")
+            image.thumbnail(size)
+            if form == "JPEG":  # JPEG has no transparency, so put it on white
+                image = Image.alpha_composite(Image.new("RGBA", image.size, "white"), image).convert("RGB")
             out = io.BytesIO()
-            image.save(out, "PNG")  # saving again removes anything hidden in the file
+            image.save(out, form)  # saving again removes anything hidden in the file, such as a location
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
         raise Problem("Use a PNG, JPG or WebP picture.")
-    s.get_one(Business, business_id).logo = out.getvalue()
+    return out.getvalue()
+
+
+@router.post("/settings/logo")
+def upload_logo(s: TenantDb, business_id: BusinessId, file: Annotated[UploadFile, File()]):
+    s.get_one(Business, business_id).logo = picture(file, (480, 240), "PNG")
     s.commit()
     return {"ok": True}
 
@@ -253,7 +277,7 @@ def smtp_delete(id: UUID, s: TenantDb, business_id: BusinessId):
     a = _account(s, id)
     if s.scalar(select(func.count()).select_from(Send).where(
             Send.smtp_account_id == id, Send.status.in_(["queued", "sending"]))):
-        raise Problem("Emails are still waiting on this account. Cancel them first.", 409)
+        raise Problem("Emails or appointment reminders are still waiting on this account. Cancel them in Email activity first.", 409)
     a.deleted_at, a.password_enc, a.imap_password_enc = now(), "", ""
     activity.record(s, "customer", "Email account removed", a.from_email, business_id)
     s.commit()
@@ -298,6 +322,10 @@ def smtp_test(id: UUID, s: TenantDb, business_id: BusinessId):
 
 # --- Invoices -----------------------------------------------------------------------------
 
+def like(q: str) -> str:
+    return "%" + re.sub(r"([%_\\])", r"\\\1", q.strip()) + "%"
+
+
 def _invoice_row(i: Invoice) -> dict:
     return {"id": i.id, "number": i.number, "status": i.status, "payment_status": i.payment_status,
             "client_name": i.client_name, "client_email": i.client_email, "issue_date": i.issue_date,
@@ -314,7 +342,7 @@ def invoice_list(s: TenantDb, q: str = "", status: str = "", p: int = 1):
     elif status == "unpaid":
         query = query.where(Invoice.payment_status == "unpaid", Invoice.status != "draft")
     if q.strip():
-        term = "%" + re.sub(r"([%_\\])", r"\\\1", q.strip()) + "%"
+        term = like(q)
         query = query.where(or_(Invoice.number.ilike(term), Invoice.client_name.ilike(term), Invoice.client_email.ilike(term)))
     rows, more = page(s, query, p)
     return {"rows": [_invoice_row(i) for i, in rows], "more": more}
@@ -333,8 +361,10 @@ def invoice_create(data: CreateInvoice, s: TenantDb, business_id: BusinessId):
     return result
 
 
-def _send_row(x: Send, number: str | None = None) -> dict:
-    return {"id": x.id, "batch_id": x.batch_id, "invoice_id": x.invoice_id, "number": number, "to": x.to_email,
+def send_row(x: Send, about: str = "") -> dict:
+    """`about` is the invoice number, the service or the invitation title."""
+    return {"id": x.id, "batch_id": x.batch_id, "kind": x.kind, "about": about, "to": x.to_email,
+            "about_id": x.invoice_id or x.appointment_id or x.invitation_id,
             "status": x.status, "code": x.server_code, "response": x.server_response, "attempts": x.attempts,
             "not_before": x.not_before if x.status == "queued" else None,
             "at": x.finished_at or x.claimed_at or x.created_at, "bounced_at": x.bounced_at,
@@ -349,9 +379,9 @@ def invoice_get(id: UUID, s: TenantDb):
         "client_address": i.client_address, "notes": i.notes, "paid_on": i.paid_on,
         "items": [{"description": x.description, "quantity": x.quantity, "unit_price": x.unit_price,
                    "amount": x.amount} for x in i.items],
-        "url": invoice_url(i) if any(x.status != "failed" for x in sends) and not i.taken_down_at else None,
-        "sends": [_send_row(x, i.number) for x in sends],
-        "can_edit": i.status in ("draft", "failed") and all(x.status == "failed" for x in sends),
+        "url": invoice_url(i) if any(x.status not in NEVER_SENT for x in sends) and not i.taken_down_at else None,
+        "sends": [send_row(x, i.number) for x in sends],
+        "can_edit": i.status in ("draft", "failed") and all(x.status in NEVER_SENT for x in sends),
         "can_delete": not sends,
         "blocked": s.scalar(select(Suppression.reason).where(Suppression.email == i.client_email))}
 
@@ -377,7 +407,7 @@ def invoice_pdf(id: UUID, s: TenantDb, business_id: BusinessId):
     """The exact file that was sent. For a draft, a preview made now."""
     inv = find(s, Invoice, id)
     file = s.scalar(select(InvoiceFile).join(Send, Send.file_id == InvoiceFile.id).where(
-        Send.invoice_id == id, Send.status != "failed").order_by(Send.created_at.desc()).limit(1))
+        Send.invoice_id == id, Send.status.not_in(NEVER_SENT)).order_by(Send.created_at.desc()).limit(1))
     data = file.pdf if file else make_file(s.get_one(Business, business_id), inv).pdf
     return Response(data, media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="{pdf_name(inv.number)}"'})
@@ -427,16 +457,20 @@ def csv_sample():
                     headers={"Content-Disposition": 'attachment; filename="dakflow-sample.csv"'})
 
 
-@router.post("/csv/read")
-def csv_read(_: BusinessId, file: Annotated[UploadFile, File()]):
+def csv_file(file: UploadFile, fields: dict) -> dict:
     raw = file.file.read(1024 * 1024 + 1)
     if len(raw) > 1024 * 1024:
         raise Problem("The file must be smaller than 1 MB.")
     content = invoicing.decode_csv(raw)
     headers, rows = invoicing.read_csv(content)
     return {"content": content, "headers": headers, "rows": len(rows), "sample": rows[:3],
-            "mapping": invoicing.guess_mapping(headers),
-            "fields": [{"name": k, "label": v[0], "required": v[1]} for k, v in invoicing.FIELDS.items()]}
+            "mapping": invoicing.guess_mapping(headers, fields),
+            "fields": [{"name": k, "label": v[0], "required": v[1]} for k, v in fields.items()]}
+
+
+@router.post("/csv/read")
+def csv_read(_: BusinessId, file: Annotated[UploadFile, File()]):
+    return csv_file(file, invoicing.FIELDS)
 
 
 class CsvIn(BaseModel):
@@ -480,9 +514,18 @@ def csv_create(data: CsvCreate, s: TenantDb, business_id: BusinessId):
 
 # --- Email activity -----------------------------------------------------------------------
 
+SUBJECT = func.coalesce(Invoice.number, Appointment.service_name, Invitation.title)
+
+
+def _with_subject(query):
+    return (query.outerjoin(Invoice, Invoice.id == Send.invoice_id)
+            .outerjoin(Appointment, Appointment.id == Send.appointment_id)
+            .outerjoin(Invitation, Invitation.id == Send.invitation_id))
+
+
 @router.get("/emails")
 def emails(s: TenantDb, status: Annotated[str, Query(max_length=10)] = "", p: int = 1):
-    query = select(Send, Invoice.number).join(Invoice, Invoice.id == Send.invoice_id).order_by(Send.created_at.desc())
+    query = _with_subject(select(Send, SUBJECT)).order_by(Send.created_at.desc(), Send.id)
     if status == "bounced":
         query = query.where(Send.bounced_at.is_not(None))
     elif status:
@@ -492,9 +535,10 @@ def emails(s: TenantDb, status: Annotated[str, Query(max_length=10)] = "", p: in
         select(Batch, func.count().filter(Send.status == "queued"), func.count().filter(Send.status == "accepted"),
                SmtpAccount.label)
         .join(Send, Send.batch_id == Batch.id).join(SmtpAccount, SmtpAccount.id == Batch.smtp_account_id)
+        .where(Send.kind != "reminder")  # booked for later, so not a queue to watch
         .group_by(Batch.id, SmtpAccount.label).having(func.count().filter(Send.status == "queued") > 0)
         .order_by(Batch.created_at)).all()
-    return {"rows": [_send_row(x, n) for x, n in rows], "more": more,
+    return {"rows": [send_row(x, n) for x, n in rows], "more": more,
             "batches": [{"id": b.id, "size": b.size, "waiting": w, "accepted": a, "account": label,
                          "paused": b.paused_reason, "at": b.created_at} for b, w, a, label in open_batches]}
 
@@ -506,10 +550,23 @@ def cancel_batch(id: UUID, s: TenantDb, business_id: BusinessId):
     find(s, Batch, id)
     waiting = s.scalars(select(Send).where(Send.batch_id == id, Send.status == "queued").with_for_update()).all()
     for x in waiting:
-        sender.finish(s, x, "failed", response="Cancelled by you")
+        sender.finish(s, x, "cancelled", response="Cancelled by you")
     activity.record(s, "customer", "Batch cancelled", f"{len(waiting)} emails", business_id)
     s.commit()
     return {"cancelled": len(waiting)}
+
+
+@router.post("/emails/{id}/cancel")
+def cancel_email(id: UUID, s: TenantDb, business_id: BusinessId):
+    ledger.lock_business(s, business_id)
+    x = find(s, Send, id)
+    s.refresh(x)
+    if x.status != "queued":
+        raise Problem("This email is no longer waiting.", 409)
+    sender.finish(s, x, "cancelled", response="Cancelled by you")
+    activity.record(s, "customer", "Email cancelled", x.kind, business_id)
+    s.commit()
+    return {"ok": True}
 
 
 class Resolve(BaseModel):

@@ -1,0 +1,118 @@
+"""Builds each kind of email. Text that a visitor typed on a public page (such as their name)
+is never put into an email, so the booking page cannot be used to send someone's message."""
+from datetime import datetime, timezone
+from email.message import EmailMessage
+from email.policy import SMTP
+from email.utils import format_datetime, formataddr
+from zoneinfo import ZoneInfo
+
+from .config import settings
+from .models import Appointment, Business, Calendar, Invitation, Invoice, InvoiceFile, Send, SmtpAccount
+from .render import invoice_url, pdf_name, templates
+from .security import sign
+from .timeutil import INDIA, now
+
+
+def _line(text: str) -> str:
+    return " ".join(text.split())
+
+
+def nice_time(moment: datetime, zone: str = "Asia/Kolkata") -> str:
+    """Thursday 7 January 2027, 10:30 am (India time)"""
+    d = moment.astimezone(ZoneInfo(zone))
+    label = "India time" if zone == "Asia/Kolkata" else zone.replace("_", " ")
+    return f"{d:%A} {d.day} {d:%B %Y}, {d.hour % 12 or 12}:{d:%M} {'am' if d.hour < 12 else 'pm'} ({label})"
+
+
+def appointment_url(a: Appointment) -> str:
+    return f"{settings().public_url}/a/{a.public_token}"
+
+
+def invitation_url(i: Invitation) -> str:
+    return f"{settings().public_url}/v/{i.public_token}"
+
+
+def _ics_text(value: str) -> str:
+    return _line(value).replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,")
+
+
+def _fold(line: str) -> str:
+    """iCalendar lines are at most 75 bytes; longer ones continue on the next line after a space."""
+    out, current = [], ""
+    for ch in line:
+        if len((current + ch).encode()) > 73:
+            out.append(current)
+            current = " "
+        current += ch
+    return "\r\n".join([*out, current])
+
+
+def calendar_file(a: Appointment, account: SmtpAccount, business: str, cancel: bool) -> str:
+    stamp = lambda d: d.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    title = _ics_text(f"{a.service_name} with {business}")
+    organizer = _line(account.from_name).replace('"', "")
+    lines = [
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//DakFlow//EN", "CALSCALE:GREGORIAN",
+        f"METHOD:{'CANCEL' if cancel else 'REQUEST'}", "BEGIN:VEVENT", f"UID:{a.id}@dakflow",
+        f"DTSTAMP:{stamp(now())}", f"DTSTART:{stamp(a.starts_at)}", f"DTEND:{stamp(a.ends_at)}",
+        f"SEQUENCE:{a.sequence}", f"SUMMARY:{title}", f"STATUS:{'CANCELLED' if cancel else 'CONFIRMED'}",
+        f'ORGANIZER;CN="{organizer}":mailto:{account.from_email}',
+        f"ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=FALSE:mailto:{a.client_email}",
+        f"DESCRIPTION:{_ics_text('Confirm, cancel or ask for another time: ' + appointment_url(a))}",
+        "END:VEVENT", "END:VCALENDAR"]
+    return "\r\n".join(map(_fold, lines)) + "\r\n"
+
+
+def _message(account: SmtpAccount, send: Send, business: str, subject: str, template: str, **values) -> EmailMessage:
+    token = sign("optout", str(send.id))
+    values |= {"business": business, "optout": f"{settings().public_url}/opt-out/{token}"}
+    m = EmailMessage()
+    m["Subject"] = _line(subject)
+    m["From"] = formataddr((account.from_name, account.from_email))
+    m["To"] = send.to_email
+    m["Date"] = format_datetime(now().astimezone(INDIA))
+    m["Message-ID"] = send.message_id
+    m["X-DakFlow-ID"] = str(send.id)
+    m["List-Unsubscribe"] = f"<{settings().public_url}/api/public/opt-out/{token}>"
+    m["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+    m.set_content(templates.get_template(f"{template}.txt").render(**values))
+    m.add_alternative(templates.get_template(f"{template}.html").render(**values), subtype="html")
+    return m
+
+
+def build(s, account: SmtpAccount, send: Send) -> bytes:
+    if send.kind == "invoice":
+        file = s.get_one(InvoiceFile, send.file_id)
+        snap = file.snapshot
+        name = snap["business"]["name"]
+        m = _message(account, send, name, f"Invoice {snap['number']} from {name}", "invoice_email",
+                     inv=snap, url=invoice_url(s.get_one(Invoice, send.invoice_id)))
+        m.add_attachment(file.pdf, maintype="application", subtype="pdf", filename=pdf_name(snap["number"]))
+        return m.as_bytes(policy=SMTP)
+
+    biz = s.get_one(Business, send.business_id)
+    if send.kind == "invitation":
+        i = s.get_one(Invitation, send.invitation_id)
+        m = _message(account, send, biz.name, f"Invitation: {i.title}", "notice", heading=i.title,
+                     lines=[nice_time(i.starts_at), i.place], body=i.message, url=invitation_url(i),
+                     button="See the invitation and reply", contact=biz.email)
+        return m.as_bytes(policy=SMTP)
+
+    a = s.get_one(Appointment, send.appointment_id)
+    zone = s.get_one(Calendar, send.business_id).timezone
+    heading = {"booking": "Your appointment is booked", "change": "Your appointment has a new time",
+               "cancel": "Your appointment is cancelled", "reminder": "Your appointment is coming up",
+               "kept": "Your appointment time stays the same"}[send.kind]
+    body = {"cancel": "", "kept": "The time you asked for is not possible. You can ask for another one on your appointment page."}.get(
+        send.kind, "You can confirm, cancel or ask for another time on your appointment page.")
+    m = _message(account, send, biz.name, f"{heading}: {a.service_name} with {biz.name}", "notice", heading=heading,
+                 lines=[a.service_name, nice_time(a.starts_at, zone), *(_line(x) for x in [biz.address] if x)],
+                 body=body,
+                 url=appointment_url(a), button="Open appointment", contact=biz.email)
+    if send.kind not in ("reminder", "kept"):
+        cancel = send.kind == "cancel"
+        method = "CANCEL" if cancel else "REQUEST"
+        ics = calendar_file(a, account, biz.name, cancel)
+        m.add_alternative(ics, subtype="calendar", params={"method": method})
+        m.add_attachment(ics.encode(), maintype="application", subtype="ics", filename="appointment.ics")
+    return m.as_bytes(policy=SMTP)

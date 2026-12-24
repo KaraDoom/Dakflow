@@ -13,6 +13,10 @@
     "warn_percent": 80,
     "bounce_pause_percent": 5,
     "bounce_min_accepted": 40,
-    "csv_max_rows": 500
+    "csv_max_rows": 500,
+    "booking_notice_minutes": 120,
+    "booking_days_ahead": 60,
+    "booking_open_per_email": 3,
+    "invitation_max_emails": 500
   }
 }

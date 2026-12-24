@@ -1,0 +1,19 @@
+{% autoescape false %}
+{{ heading }}
+
+{% for line in lines %}
+{{ line }}
+{% endfor %}
+{% if body %}
+
+{{ body }}
+{% endif %}
+
+{{ button }}:
+{{ url }}
+
+{{ business }}
+{{ contact }}
+
+To stop emails from {{ business }}: {{ optout }}
+{% endautoescape %}

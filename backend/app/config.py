@@ -35,6 +35,11 @@ class Settings(BaseSettings):
     check_inbox_username: str = ""
     check_inbox_password: str = ""
 
+    # Cloudflare Turnstile, the CAPTCHA on public booking pages. In production, booking pages
+    # stay closed until both keys are set.
+    turnstile_site_key: str = ""
+    turnstile_secret_key: str = ""
+
     # Shown on the public pages.
     legal_name: str = ""
     legal_address: str = ""
@@ -47,6 +52,10 @@ class Settings(BaseSettings):
     @property
     def production(self) -> bool:
         return self.environment == "production"
+
+    @property
+    def captcha_ready(self) -> bool:
+        return bool(self.turnstile_site_key and self.turnstile_secret_key) or not self.production
 
     @model_validator(mode="after")
     def check_production(self):

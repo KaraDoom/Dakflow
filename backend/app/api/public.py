@@ -3,14 +3,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field, HttpUrl
-from sqlalchemy import select
+from sqlalchemy import inspect, select
 
 from .. import activity
 from ..config import plan, plans, settings
 from ..db import system_session
 from ..errors import Problem
 from ..invoicing import Email
-from ..models import AbuseReport, Application, Business, Invoice, InvoiceFile, Send
+from ..models import (AbuseReport, Application, Appointment, Business, Calendar, Invitation, Invoice, InvoiceFile,
+                      Send)
 from ..render import pdf_name, qr_data_uri, upi_url
 from ..security import unsign
 from ..sender import suppress
@@ -65,7 +66,7 @@ def _shown_invoice(s, token: str) -> tuple[Invoice, InvoiceFile]:
     if not inv or inv.taken_down_at:
         raise Problem("This invoice is not available.", 404)
     file = s.scalar(select(InvoiceFile).join(Send, Send.file_id == InvoiceFile.id)
-                    .where(Send.invoice_id == inv.id, Send.status != "failed").order_by(Send.created_at.desc()).limit(1))
+                    .where(Send.invoice_id == inv.id, Send.status.not_in(["failed", "cancelled"])).order_by(Send.created_at.desc()).limit(1))
     if not file:
         raise Problem("This invoice is not available.", 404)
     return inv, file
@@ -115,6 +116,19 @@ def opt_out(token: str):
     return {"ok": True}
 
 
+# Public pages a visitor can report, by the letter in their address.
+PAGES = {"i": ("invoice", Invoice), "a": ("appointment", Appointment), "v": ("invitation", Invitation), "b": ("booking", Calendar)}
+
+
+def find_page(s, url: str):
+    found = re.match(r"/([iavb])/([\w-]+)", url.removeprefix(settings().public_url))
+    if not found:
+        return "", None
+    kind, model = PAGES[found[1]]
+    row = s.scalar(select(model).where(model.public_token == found[2]))
+    return (kind, row) if row else ("", None)
+
+
 class AbuseIn(BaseModel):
     page_url: HttpUrl
     reason: str = Field(pattern="^(scam|not_mine|spam|offensive|other)$")
@@ -129,12 +143,12 @@ def abuse(data: AbuseIn, request: Request):
     if not url.startswith(settings().public_url + "/"):
         raise Problem("Paste the full address of a DakFlow page.", field="page_url")
     with system_session() as s:
-        found = re.search(r"/i/([\w-]+)", url)
-        inv = s.scalar(select(Invoice).where(Invoice.public_token == found[1])) if found else None
+        kind, target = find_page(s, url)
+        business_id = target.business_id if target else None
         s.add(AbuseReport(page_url=url[:500], reason=data.reason, details=data.details,
-                          reporter_email=data.reporter_email or "", invoice_id=inv.id if inv else None,
-                          business_id=inv.business_id if inv else None))
-        activity.record(s, "visitor", "Abuse reported", data.reason, inv.business_id if inv else None)
+                          reporter_email=data.reporter_email or "", target_kind=kind,
+                          target_id=inspect(target).identity[0] if target else None, business_id=business_id))
+        activity.record(s, "visitor", "Abuse reported", data.reason, business_id)
         s.commit()
     start_task(system_email, settings().admin_notify_email, "New abuse report",
                f"Reason: {data.reason}\nPage: {url}\n\nReview it: {settings().public_url}/admin/abuse\n")

@@ -5,9 +5,6 @@ import hashlib
 import logging
 from datetime import date
 from decimal import Decimal
-from email.message import EmailMessage
-from email.policy import SMTP
-from email.utils import format_datetime, formataddr
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
@@ -17,9 +14,7 @@ from weasyprint import HTML
 from weasyprint.urls import URLFetcher
 
 from .config import settings
-from .models import Business, Invoice, InvoiceFile, Send, SmtpAccount
-from .security import sign
-from .timeutil import INDIA, now
+from .models import Business, Invoice, InvoiceFile
 
 
 logging.getLogger("weasyprint.progress").setLevel(logging.WARNING)
@@ -48,9 +43,9 @@ def nice_qty(value) -> str:
     return text.rstrip("0").rstrip(".") if "." in text else text
 
 
-_env = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"), autoescape=True,
+templates = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"), autoescape=True,
                    undefined=StrictUndefined, trim_blocks=True, lstrip_blocks=True)
-_env.filters.update(money=money, nice_date=nice_date, nice_qty=nice_qty)
+templates.filters.update(money=money, nice_date=nice_date, nice_qty=nice_qty)
 
 
 class _DataOnly(URLFetcher):
@@ -89,7 +84,7 @@ def snapshot(biz: Business, inv: Invoice) -> dict:
 
 
 def pdf(snap: dict) -> bytes:
-    html = _env.get_template("invoice_pdf.html").render(inv=snap, qr=qr_data_uri(upi_url(snap)))
+    html = templates.get_template("invoice_pdf.html").render(inv=snap, qr=qr_data_uri(upi_url(snap)))
     return HTML(string=html, url_fetcher=_DataOnly()).write_pdf()
 
 
@@ -106,22 +101,3 @@ def invoice_url(inv: Invoice) -> str:
 
 def pdf_name(number: str) -> str:
     return "invoice-" + "".join(c if c.isalnum() and c.isascii() or c in "-_" else "-" for c in number) + ".pdf"
-
-
-def invoice_email(account: SmtpAccount, inv: Invoice, file: InvoiceFile, send: Send) -> bytes:
-    snap = file.snapshot
-    token = sign("optout", str(send.id))
-    values = {"inv": snap, "url": invoice_url(inv), "optout": f"{settings().public_url}/opt-out/{token}"}
-    m = EmailMessage()
-    m["Subject"] = f"Invoice {snap['number']} from {' '.join(snap['business']['name'].split())}"
-    m["From"] = formataddr((account.from_name, account.from_email))
-    m["To"] = send.to_email
-    m["Message-ID"] = send.message_id
-    m["X-DakFlow-ID"] = str(send.id)
-    m["List-Unsubscribe"] = f"<{settings().public_url}/api/public/opt-out/{token}>"
-    m["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
-    m["Date"] = format_datetime(now().astimezone(INDIA))
-    m.set_content(_env.get_template("invoice_email.txt").render(**values))
-    m.add_alternative(_env.get_template("invoice_email.html").render(**values), subtype="html")
-    m.add_attachment(file.pdf, maintype="application", subtype="pdf", filename=pdf_name(snap["number"]))
-    return m.as_bytes(policy=SMTP)

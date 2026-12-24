@@ -7,16 +7,17 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 
-from .. import activity, invoicing, ledger
+from .. import activity, invoicing, ledger, sender
 from ..config import limits, plan, plans
 from ..errors import Problem
 from ..invoicing import Email
-from ..models import (AbuseReport, Activity, Application, Batch, Business, Control, Invoice, Payment, Send,
+from ..models import (AbuseReport, Activity, Application, Batch, Business, Control, Payment, Send,
                       SmtpAccount, Subscription, User)
 from ..sender import sent_today
 from ..timeutil import day_start, now, today
 from .auth import send_password_link
 from .common import AdminDb, find, page, usage_of
+from .public import PAGES
 
 router = APIRouter(prefix="/admin")
 
@@ -289,17 +290,20 @@ def resume_batch(id: UUID, s: AdminDb):
 
 @router.get("/abuse")
 def abuse(s: AdminDb, status: str = "open", p: int = 1):
-    query = (select(AbuseReport, Business.name, Invoice.number, Invoice.taken_down_at)
-             .outerjoin(Business, Business.id == AbuseReport.business_id)
-             .outerjoin(Invoice, Invoice.id == AbuseReport.invoice_id).order_by(AbuseReport.created_at.desc()))
+    query = (select(AbuseReport, Business.name).outerjoin(Business, Business.id == AbuseReport.business_id)
+             .order_by(AbuseReport.created_at.desc()))
     if status in ("open", "closed"):
         query = query.where(AbuseReport.status == status)
     rows, more = page(s, query, p)
+
+    def down(r):
+        target = s.get(PAGE_KINDS[r.target_kind], r.target_id) if r.target_id else None
+        return target is not None and target.taken_down_at is not None
     return {"more": more, "rows": [{
         "id": r.id, "page_url": r.page_url, "reason": r.reason, "details": r.details, "reporter_email": r.reporter_email,
-        "status": r.status, "at": r.created_at, "business_id": r.business_id, "business": n, "invoice_id": r.invoice_id,
-        "invoice": num, "taken_down": down is not None,
-        "take_down_url": f"/admin/invoices/{r.invoice_id}/take-down" if r.invoice_id else None} for r, n, num, down in rows]}
+        "status": r.status, "at": r.created_at, "business_id": r.business_id, "business": n,
+        "page_kind": r.target_kind, "taken_down": down(r),
+        "take_down_url": f"/admin/pages/{r.target_kind}/{r.target_id}/take-down" if r.target_id else None} for r, n in rows]}
 
 
 @router.post("/abuse/{id}/close")
@@ -311,15 +315,26 @@ def close_report(id: UUID, s: AdminDb):
     return {"ok": True}
 
 
+PAGE_KINDS = {kind: model for kind, model in PAGES.values()}
+
+
 class TakeDown(BaseModel):
     down: bool
 
 
-@router.post("/invoices/{id}/take-down")
-def take_down(id: UUID, data: TakeDown, s: AdminDb):
-    i = find(s, Invoice, id)
-    i.taken_down_at = now() if data.down else None
-    activity.record(s, "admin", "Page taken down" if data.down else "Page restored", f"Invoice {i.number}", i.business_id)
+@router.post("/pages/{kind}/{id}/take-down")
+def take_down(kind: str, id: UUID, data: TakeDown, s: AdminDb):
+    """Closes the page and stops emails about it that are still waiting."""
+    if kind not in PAGE_KINDS:
+        raise Problem("Not found.", 404)
+    target = find(s, PAGE_KINDS[kind], id)
+    ledger.lock_business(s, target.business_id)
+    target.taken_down_at = now() if data.down else None
+    column = {"invoice": Send.invoice_id, "appointment": Send.appointment_id, "invitation": Send.invitation_id}.get(kind)
+    if data.down and column is not None:
+        for x in s.scalars(select(Send).where(column == id, Send.status == "queued").with_for_update()):
+            sender.finish(s, x, "cancelled", response="The page was taken down")
+    activity.record(s, "admin", "Page taken down" if data.down else "Page restored", kind, target.business_id)
     s.commit()
     return {"ok": True}
 
