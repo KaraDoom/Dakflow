@@ -11,7 +11,7 @@ export default function Emails() {
   const q = useQuery(), from = useApi(`/emails?${q.string}`, 8000), { error, run, busy } = useAction();
   const cancel = (id: string) => run(async () => { await api("POST", `/batches/${id}/cancel`); await from.reload(); });
   return <>
-    <Head title="Email activity" sub="“Accepted by server” means your email provider took the email. It does not prove that it reached the inbox." />
+    <Head title="Sent emails" sub="“Accepted by server” means your email provider took the email. It does not prove that it reached the inbox." />
     <ErrorNote error={error} />
     <Load from={from}>{(d) => <>
       {d.batches.length > 0 && <section className="stack stack--tight"><h2>Waiting to send</h2><ul className="steps">{d.batches.map((b: any) => <li key={b.id}>

@@ -130,4 +130,4 @@ Browser tests need Playwright and a fresh test copy (part 2, with the admin's pa
 SMTP_HOST=mailpit node e2e/phase1.mjs && SMTP_HOST=mailpit node e2e/phase2.mjs
 ```
 
-`e2e/sample.mjs` checks the Netlify sample: `cd frontend && NEXT_PUBLIC_DEMO=1 npm run build && npm start`.
+`e2e/sample.mjs` checks the sample: `cd frontend && VERCEL=1 npm run build && VERCEL=1 npx next start -p 3100`, then `node e2e/sample.mjs`.

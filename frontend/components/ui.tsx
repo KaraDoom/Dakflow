@@ -1,7 +1,7 @@
 "use client";
 import Link from "@/components/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { cloneElement, ReactElement, ReactNode, Suspense, useEffect, useId, useState } from "react";
+import { cloneElement, ReactElement, ReactNode, useEffect, useId, useState } from "react";
 import type { ApiError } from "@/lib/api";
 
 export function Button({ busy, main, danger, children, ...rest }: { busy?: boolean; main?: boolean; danger?: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -100,21 +100,4 @@ export function Table<T extends { id?: string | number }>({ caption, rows, colum
     <tbody>{rows.map((row, n) => <tr key={row.id ?? n}>{columns.map((c, i) =>
       <td key={i} data-label={c.label} className={[c.right && "r", c.main && "main-cell"].filter(Boolean).join(" ") || undefined}>{c.cell(row)}</td>)}</tr>)}</tbody>
   </table>;
-}
-
-export function Shell({ links, home, name, onOut, children }: { links: [string, string][]; home: string; name: string; onOut: () => void; children: ReactNode }) {
-  const path = usePathname(), [open, setOpen] = useState(false);
-  useEffect(() => setOpen(false), [path]);
-  const here = (href: string) => href === home ? path === home : path.startsWith(href);
-  return <>
-    <header className="top"><div className="container top__in">
-      <Link className="brand" href={home} aria-label={`${name}, home`}>{name}</Link>
-      <button type="button" className="btn menu" aria-expanded={open} aria-controls="nav" onClick={() => setOpen(!open)}>Menu</button>
-      <nav id="nav" className="nav" aria-label="Main" data-open={open}>
-        {links.map(([href, text]) => <Link key={href} href={href} aria-current={here(href) ? "page" : undefined}>{text}</Link>)}
-        <button type="button" className="nav__out" onClick={onOut}>Sign out</button>
-      </nav>
-    </div></header>
-    <main className="container main"><Suspense>{children}</Suspense></main>
-  </>;
 }

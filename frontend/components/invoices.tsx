@@ -9,17 +9,16 @@ import { count, date, fromPaise, lineTotal, money, today } from "@/lib/format";
 
 export type InvoiceRow = { id: string; number: string; status: string; payment_status: string; client_name: string; client_email: string; issue_date: string; due_date: string | null; total: string; taken_down: boolean };
 
-export function InvoiceTable({ rows, pick }: { rows: InvoiceRow[]; pick?: { chosen: Set<string>; toggle: (id: string) => void } }) {
+export function InvoiceTable({ rows, pick, short }: { rows: InvoiceRow[]; short?: boolean; pick?: { chosen: Set<string>; toggle: (id: string) => void } }) {
   const columns: Column<InvoiceRow>[] = [
     { label: "Invoice", main: true, cell: (r) => <><Link href={`/app/invoices/${r.id}`}>{r.number}</Link><span className="sub">{r.client_name}</span></> },
-    { label: "Date", cell: (r) => date(r.issue_date) },
-    { label: "Email", cell: (r) => <Status of={r.status} /> },
-    { label: "Payment", cell: (r) => r.status === "draft" ? <span className="muted">Not sent yet</span> : <Status of={r.payment_status} /> },
+    ...(short ? [] : [{ label: "Date", cell: (r: InvoiceRow) => date(r.issue_date) }]),
+    { label: "Status", cell: (r) => <Status of={r.payment_status === "paid" ? "paid" : r.status === "sent" ? "unpaid" : r.status} /> },
     { label: "Total", right: true, cell: (r) => <span className="fig">{money(r.total)}</span> },
   ];
   if (pick) columns.unshift({ label: "Select", cell: (r) => sendable(r)
     ? <label className="check"><input type="checkbox" checked={pick.chosen.has(r.id)} onChange={() => pick.toggle(r.id)} /><span className="visually-hidden">Select {r.number}</span></label>
-    : <span className="muted small">Not possible</span> });
+    : null });
   return <Table caption="Invoices" rows={rows} columns={columns} />;
 }
 export const sendable = (r: InvoiceRow) => (r.status === "draft" || r.status === "failed") && !r.taken_down;

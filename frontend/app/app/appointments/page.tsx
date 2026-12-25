@@ -19,7 +19,6 @@ export default function Appointments() {
     <Load from={from}>{(d) => d.rows.length ? <><Table caption="Appointments" rows={d.rows} columns={[
       { label: "Time", main: true, cell: (r: any) => <><Link href={`/app/appointments/${r.id}`}>{when(r.starts_at, d.timezone)}</Link><span className="sub">{r.service}</span></> },
       { label: "Client", cell: (r: any) => <>{r.client_name}<span className="sub">{r.client_phone || r.client_email}</span></> },
-      { label: "Booked by", cell: (r: any) => ({ link: "Client, with your link", form: "You", csv: "You, from a file" })[r.source as string] },
       { label: "State", cell: (r: any) => <><Status of={r.requested_start ? "request" : r.status} />{r.email_problem && <span className="sub">Client not emailed</span>}</> }]} /><Pager more={d.more} /></>
       : q.get("q") || q.get("view") ? <Empty title="Nothing here"><p className="muted">Try another search or view.</p></Empty>
       : <Empty title="No appointments coming up"><p className="muted">{d.has_services ? "Add one yourself, or share your booking link with clients." : "First add the services you offer and your working hours."}</p>

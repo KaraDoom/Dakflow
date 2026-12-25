@@ -160,6 +160,15 @@ async function savePicture(path: string, form: FormData) {
   try { localStorage.setItem(pictureKey(path), c.toDataURL("image/jpeg", 0.8)); } catch { throw new DemoError("This browser has no room for the picture."); }
 }
 
+function takePayment(c: Row, b: Row) {
+  const plan = PLANS.plans.find((x) => x.code === b.plan_code);
+  if (b.kind === "plan" && !plan) throw new DemoError("Choose a plan, and monthly or yearly.");
+  if (!/^\d+(\.\d{1,2})?$/.test(b.amount)) throw new DemoError("Enter the amount received.");
+  if (!b.reference) throw new DemoError("Enter the payment reference.");
+  payments.unshift({ ...pick(b, "kind", "paid_on", "method", "reference", "note"), id: newId(), business_id: c.id, business: c.name, plan: b.kind === "plan" ? b.plan_code : "", interval: b.kind === "plan" ? b.interval : "", amount: b.amount.includes(".") ? b.amount : `${b.amount}.00` });
+  if (plan && b.kind === "plan" && (b.start === "now" || !c.plan)) Object.assign(c, { plan: plan.name, plan_ends_at: at(b.interval === "yearly" ? 365 : 30) });
+}
+
 const GET: [RegExp, (m: string[], q: URLSearchParams) => any][] = [
   [/^\/me$/, () => ({ business: biz.name, status: "active", email: "owner@example.com", test_mail: false })],
   [/^\/dashboard$/, () => {
@@ -240,7 +249,8 @@ const POST: [RegExp, (m: string[], b: any) => any][] = [
   [/^PUT \/smtp\/(.+)$/, ([, id], b) => { const { password, imap_password, ...rest } = b; return Object.assign(find(smtp, id), rest); }], [/^POST \/smtp\/(.+)\/test$/, ([, id]) => find(smtp, id)],
   [/^DELETE \/smtp\/(.+)$/, ([, id]) => { smtp.splice(smtp.indexOf(find(smtp, id)), 1); return done; }],
   [/^POST \/admin\/stop-all$/, (_, b) => { stopAll = b.on; return done; }],
-  [/^POST \/admin\/customers$/, (_, b) => { if (!b.name || !b.email) throw new DemoError("Enter the business name and email."); const c = { ...customers[0], id: newId(), name: b.name, email: b.email, signed_up: false, plan: "Starter", status: "active", daily_limit: 50, created_at: new Date().toISOString() }; customers.unshift(c); const a = applications.find((x) => x.id === b.application_id); if (a) Object.assign(a, { status: "approved", business_id: c.id }); return { id: c.id }; }],
+  [/^POST \/admin\/customers$/, (_, b) => { if (!b.name || !b.email) throw new DemoError("Enter the business name and email."); const c: Row = { ...customers[0], id: newId(), name: b.name, email: b.email, signed_up: false, plan: null, plan_ends_at: null, status: "active", daily_limit: 50, created_at: new Date().toISOString() }; takePayment(c, { ...b.payment, start: "now" }); customers.unshift(c); const a = applications.find((x) => x.id === b.application_id); if (a) Object.assign(a, { status: "approved", business_id: c.id }); return { id: c.id }; }],
+  [/^POST \/admin\/customers\/(.+)\/payments$/, ([, id], b) => { takePayment(find(customers, id), b); return done; }],
   [/^PUT \/admin\/customers\/(.+)$/, ([, id], b) => Object.assign(find(customers, id), b)], [/^PUT \/admin\/applications\/(.+)$/, ([, id], b) => Object.assign(find(applications, id), b)],
   [/^POST \/admin\/pages\/(.+)\/(.+)\/take-down$/, ([, , id], b) => Object.assign(find(reports, id), { taken_down: b.down })], [/^POST \/admin\/abuse\/(.+)\/close$/, ([, id]) => Object.assign(find(reports, id), { status: "closed" })],
 ];

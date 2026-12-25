@@ -49,7 +49,7 @@ await me.getByRole("heading", { name: "Set up DakFlow" }).waitFor(); await shot(
 await me.getByRole("link", { name: "Open settings" }).click();
 await me.getByLabel("Address").fill("12 MG Road\nPune 411001"); await me.getByLabel("UPI ID").fill("meera@upi");
 await me.getByRole("button", { name: "Save settings" }).click(); await me.getByText("Saved.").waitFor(); await shot(me, "settings");
-await me.getByRole("link", { name: "Accounts", exact: true }).click(); await me.getByRole("link", { name: "Connect account" }).click();
+await me.getByRole("link", { name: "Email accounts", exact: true }).click(); await me.getByRole("link", { name: "Connect account" }).click();
 await me.getByLabel("Name for this account").fill("Main"); await me.getByLabel("From name").fill("Meera Foods"); await me.getByLabel("From email").fill(`billing-${id}@example.com`);
 await me.getByRole("button", { name: "Use the test mail server" }).click(); await me.getByLabel("Server", { exact: true }).fill(process.env.SMTP_HOST || "localhost"); await shot(me, "smtp-form");
 await me.getByRole("button", { name: "Save and test" }).click(); await me.getByText("Working", { exact: true }).waitFor(); await shot(me, "smtp-list");

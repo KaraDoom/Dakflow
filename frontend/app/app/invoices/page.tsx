@@ -27,8 +27,8 @@ export default function Invoices() {
       const can = d.rows.filter(sendable);
       return d.rows.length ? <>
         {sending ? <SendPanel ids={[...chosen]} onCancel={() => setSending(false)} onSent={(n) => { setSending(false); choose(new Set()); setDone(`${count(n)} ${n === 1 ? "invoice is" : "invoices are"} queued.`); list.reload(); }} />
-          : can.length > 0 && <div className="row"><Button onClick={() => choose(chosen.size === can.length ? new Set() : new Set(can.map((r: any) => r.id)))}>{chosen.size === can.length ? "Clear selection" : `Select all ${can.length} unsent on this page`}</Button>
-            <Button disabled={!chosen.size} onClick={() => { setDone(""); setSending(true); }}>Send selected ({chosen.size})</Button></div>}
+          : chosen.size > 0 && <div className="row"><Button main onClick={() => { setDone(""); setSending(true); }}>Send selected ({chosen.size})</Button>
+            {chosen.size < can.length && <Button onClick={() => choose(new Set(can.map((r: any) => r.id)))}>Select all {can.length} unsent on this page</Button>}<Button onClick={() => choose(new Set())}>Clear</Button></div>}
         <InvoiceTable rows={d.rows} pick={can.length ? { chosen, toggle } : undefined} /><Pager more={d.more} />
       </> : filtered ? <Empty title="No invoice matches"><Button onClick={() => { setText(""); q.set({ q: "", status: "" }); }}>Clear search and filter</Button></Empty>
         : <Empty title="No invoices yet"><p className="muted">Create one with the form, or upload many from a CSV file.</p></Empty>;
