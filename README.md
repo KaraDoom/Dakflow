@@ -5,17 +5,20 @@ There are three ways to run it. Go in this order.
 
 | | What you see | Needs login | Sends email |
 |---|---|---|---|
-| 1. Sample on Netlify | Every screen, with made-up data | No | Never |
+| 1. Sample on Vercel or Netlify | Every screen, with made-up data | No | Never |
 | 2. Test copy on your computer | The whole real app | Yes | Only to a test inbox that nobody else sees |
 | 3. Your VPS | The live app | Yes | Yes |
 
-## 1. Sample on Netlify
+## 1. Sample on Vercel or Netlify
 
-1. In Netlify, choose **Add new project**, then **Import an existing project**, and pick this repository.
-2. Change nothing. The settings come from `netlify.toml`. Press **Deploy**.
+**Vercel:** choose **Add New**, then **Project**, and import this repository. Set **Root Directory** to `frontend` and press **Deploy**.
+There are no settings to add. If you added `API_URL` or `NEXT_PUBLIC_DEMO=0` there, remove it, because it turns the sample off.
 
-A black bar on every page links to the customer app, the admin panel and the client pages. Nothing is saved, and a reload
-starts again. Netlify cannot run the real app, because it needs a database and a program that sends emails all day.
+**Netlify:** choose **Add new project**, then **Import an existing project**, and pick this repository. Change nothing and press **Deploy**.
+
+A black bar on every page links to the customer app, the admin panel and the client pages. What you add or change is kept in your own
+browser, so a link that you make in the sample does not work on another phone or computer. **Start again** in the bar brings the first
+data back. Vercel and Netlify cannot run the real app here, because it needs a database and a program that sends emails all day.
 
 ## 2. Test copy on your computer
 

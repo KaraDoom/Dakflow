@@ -1,5 +1,8 @@
 const api = process.env.API_URL || "http://localhost:8000";
-const demo = process.env.NEXT_PUBLIC_DEMO === "1"; // the sample version with made-up data has no API
+// The sample version has made-up data and no API. NEXT_PUBLIC_DEMO=1 or 0 decides. Without it, only Vercel and
+// Netlify build the sample, because the real app cannot run there. The Dockerfile for the real app always says 0.
+const flag = process.env.NEXT_PUBLIC_DEMO;
+const demo = flag === "1" || (flag !== "0" && !process.env.API_URL && !!(process.env.VERCEL || process.env.NETLIFY));
 const dev = process.env.NODE_ENV === "development";
 
 const security = [

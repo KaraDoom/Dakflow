@@ -2,13 +2,13 @@
 import { useParams } from "next/navigation";
 import { Confirm, Empty, ErrorNote, Field, Head, Load, Pager, Status, Table, useQuery } from "@/components/ui";
 import { api, useAction, useApi } from "@/lib/api";
-import { fileUrl } from "@/lib/files";
+import { guestFile } from "@/lib/files";
 import { count, dateTime } from "@/lib/format";
 
 export default function Guests() {
   const { id } = useParams<{ id: string }>(), q = useQuery(), from = useApi(`/invitations/${id}/guests?${q.string}`, 15000), { busy, error, run } = useAction();
   return <Load from={from}>{(d) => <>
-    <Head title="Guest list" sub={d.title} back={[`/app/invitations/${id}`, "Back to invitation"]}><a className="btn" href={fileUrl(`/invitations/${id}/guests.csv`)} download>Export CSV</a></Head>
+    <Head title="Guest list" sub={d.title} back={[`/app/invitations/${id}`, "Back to invitation"]}><a className="btn" href={guestFile(id, d.rows)} download="guests.csv">Export CSV</a></Head>
     <ErrorNote error={error} />
     <dl className="facts facts--big">{[["People coming", d.totals.coming], ["Replied yes", d.totals.yes], ["Maybe", d.totals.maybe], ["No", d.totals.no]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{count(v)}</dd></div>)}</dl>
     <div className="filters"><Field label="Show"><select value={q.get("answer")} onChange={(e) => q.set({ answer: e.target.value })}>{[["", "All replies"], ["yes", "Yes"], ["maybe", "Maybe"], ["no", "No"]].map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></Field></div>

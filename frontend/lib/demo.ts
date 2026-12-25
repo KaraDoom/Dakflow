@@ -1,5 +1,6 @@
 // Made-up data for the sample version (NEXT_PUBLIC_DEMO=1). It replaces the API completely: nothing is sent,
-// and changes stay in this browser tab until the page is reloaded. The real app never loads this file.
+// and changes stay in this browser. The real app never loads this file.
+import { pictureKey } from "./files";
 import { addDays, dayIn, fromPaise, lineTotal } from "./format";
 
 type Row = Record<string, any>;
@@ -13,7 +14,7 @@ let last = 100;
 const newId = () => `s${++last}`;
 class DemoError extends Error { constructor(message: string, public status = 400) { super(message); } }
 
-const biz: Row = { name: "Example Studio", email: "hello@example.com", phone: "+91 90000 00000", address: "12 Sample Street\nPune 411001", upi_id: "studio@example", payment_link: "", invoice_prefix: "INV-", next_invoice_number: 48, has_logo: false };
+const biz: Row = { name: "Example Studio", email: "hello@example.com", phone: "+91 90000 00000", address: "12 Sample Street\nPune 411001", upi_id: "", payment_link: "https://example.com/pay", invoice_prefix: "INV-", next_invoice_number: 48, has_logo: false };
 const smtp: Row[] = [
   { id: "m1", label: "Studio email", from_name: "Example Studio", from_email: "hello@example.com", host: "smtp.example.com", port: 465, security: "ssl", username: "hello@example.com", daily_limit: 200, status: "ok", status_detail: "", tested_at: at(-12), spf: "pass", dkim: "pass", dmarc: "missing", checked_at: at(-12), pause_reason: "", imap_host: "imap.example.com", imap_port: 993, imap_username: "hello@example.com", imap_status: "ok", imap_detail: "", paused_until: null, sent_today: 6, waiting: 3 },
 ];
@@ -50,7 +51,9 @@ const invitations: Row[] = [
   { id: "e2", title: "Photo walk by the river", starts_at: at(-20, "07:00"), place: "Riverside, Pune", message: "", rsvp_open: true, taken_down: false, has_image: false, guests: guests.slice(0, 3), emails: {}, problems: [] }];
 
 let stopAll = false;
-const usage = () => ({ plan_name: "Growth", plan_ends_at: at(19), period_start: at(-11), period_end: at(19), plan_granted: 3000, plan_left: 2318, extra_left: 500, held: 5, used: 677, left: 2818, percent: 19, warn: false });
+const oldest = last; // emails with a later number were "sent" by the person trying the sample
+const fresh = () => allSends().filter((x) => x.status === "accepted" && Number(x.id.slice(1)) > oldest).length;
+const usage = () => { const n = fresh(); return { plan_name: "Growth", plan_ends_at: at(19), period_start: at(-11), period_end: at(19), plan_granted: 3000, plan_left: 2318 - n, extra_left: 500, held: 5, used: 677 + n, left: 2818 - n, percent: 19, warn: false }; };
 const PLANS = { currency: "INR", plans: [{ code: "starter", name: "Starter", monthly_price: "249.00", monthly_emails: 1000 }, { code: "growth", name: "Growth", monthly_price: "599.00", monthly_emails: 3000 }, { code: "business", name: "Business", monthly_price: "1199.00", monthly_emails: 8000 }],
   yearly_months_charged: 10, extra: { price: "149.00", emails: 500 }, smtp_setup_price: "2999.00", limits: { new_account_daily_emails: 50, warn_percent: 80, bounce_pause_percent: 5, bounce_min_accepted: 40, csv_max_rows: 500, booking_notice_minutes: 120, booking_days_ahead: 60, booking_open_per_email: 3, invitation_max_emails: 500 } };
 const pay = (id: string, business: string, plan: string, amount: string, days: number): Row => ({ id, business_id: "c1", business, kind: "plan", plan, interval: "monthly", amount, paid_on: addDays(today, -days), method: "UPI", reference: `SAMPLE${id}`, note: "" });
@@ -61,7 +64,7 @@ const applications: Row[] = [
   { id: "n2", business_name: "Kite Tutors", contact_name: "Arjun", email: "arjun@example.org", phone: "+91 90000 00022", city: "Pune", website: "", about: "Home tuition for school students.", email_provider: "Zoho", plan_code: "", gst_registered: true, status: "contacted", notes: "GST registered. Told them that invoices are non-GST only.", business_id: null, created_at: at(-4, "16:15") }];
 const reports: Row[] = [{ id: "r1", page_url: "https://dakflow.example/v/sample", reason: "spam", details: "I do not know this business.", reporter_email: "", status: "open", at: at(-1, "20:05"), business_id: "c3", business: "Lotus Events", page_kind: "invitation", taken_down: false, take_down_url: "/admin/pages/invitation/r1/take-down" }];
 
-const find = (rows: Row[], id: string) => rows.find((r) => r.id === id) ?? rows[0];
+const find = (rows: Row[], id: string): Row => { const row = rows.find((r) => r.id === id); if (!row) throw new DemoError("Not found. Changes in the sample stay in the browser where you made them.", 404); return row; };
 const past = (r: Row) => r.starts_at <= new Date().toISOString();
 const totals = (e: Row) => { const n = (a: string) => e.guests.filter((g: Row) => g.answer === a); return { yes: n("yes").length, maybe: n("maybe").length, no: n("no").length, coming: n("yes").reduce((a: number, g: Row) => a + g.guests, 0) }; };
 const pick = (r: Row, ...keys: string[]) => Object.fromEntries(keys.map((k) => [k, r[k]]));
@@ -70,7 +73,7 @@ const apptRow = (a: Row) => ({ ...pick(a, "id", "service", "starts_at", "ends_at
 const eventRow = (e: Row) => ({ ...pick(e, "id", "title", "starts_at", "place", "rsvp_open", "taken_down"), past: past(e), totals: totals(e) });
 const company = () => pick(biz, "name", "address", "phone", "email");
 const list = (rows: Row[]) => ({ rows, more: false });
-const allSends = () => [...invoices, ...appointments].flatMap((x) => x.sends as Row[]).concat(invitations.flatMap((e) => e.problems)).sort((a, b) => b.at.localeCompare(a.at));
+const allSends = () => [...invoices, ...appointments].flatMap((x) => x.sends as Row[]).concat(invitations.flatMap((e) => [...e.problems, ...(e.log ?? [])])).sort((a, b) => b.at.localeCompare(a.at));
 const matches = (r: Row, q: string, ...keys: string[]) => !q || keys.some((k) => String(r[k]).toLowerCase().includes(q.toLowerCase()));
 
 /** Free times worked out the same way as on the server, so the booking page can be tried. */
@@ -90,17 +93,72 @@ function book(f: Row, source: string) {
   if (!f.client_name || !f.client_email) throw new DemoError("Enter a name and an email address.");
   if (appointments.some((a) => a.status !== "cancelled" && a.starts_at < plus(start, s.minutes) && a.ends_at > start)) throw new DemoError("That time was just taken. Choose another time.", 409);
   const a = appointment(newId(), 0, calendar.services.indexOf(s), start, { ...pick(f, "client_name", "client_email"), client_phone: f.client_phone ?? "", note: f.note ?? "", source });
-  a.sends.forEach((x: Row) => { x.to = f.client_email; });
+  a.sends.forEach((x: Row) => { x.to = f.client_email; if (x.kind === "booking") x.at = new Date().toISOString(); });
+  a.sends = a.sends.filter((x: Row) => x.kind !== "reminder" || x.status === "queued"); // too late for a reminder
   appointments.push(a);
   return a;
 }
 const move = (a: Row, start: string) => { Object.assign(a, { starts_at: start, ends_at: plus(start, a.minutes), requested_start: null, status: "booked" }); a.sends.unshift(send("change", a.service, a.id, a.client_email, new Date().toISOString())); };
 
-const CSV: Record<string, { fields: [string, string, boolean][]; row: string[]; rows: Row[] }> = {
-  "/csv": { fields: [["client_name", "Client name", true], ["client_email", "Client email", true], ["description", "Description", true], ["quantity", "Quantity", false], ["unit_price", "Price", true]], row: ["Asha Rao", "asha@example.org", "Portrait session", "1", "6500"],
-    rows: [...CLIENTS.slice(0, 4).map(([client_name, client_email], n) => ({ row: n + 2, errors: [], client_name, client_email, description: "Portrait session", issue_date: today, due_date: null, total: "6500.00", blocked: false })), { row: 6, errors: ["Client email is not a valid email address."] }] },
-  "/appointments/csv": { fields: [["client_name", "Client name", true], ["client_email", "Client email", true], ["service", "Service", true], ["date", "Date", true], ["time", "Time", true]], row: ["Asha Rao", "asha@example.org", "First meeting", "15/01/2027", "10:30"],
-    rows: [...CLIENTS.slice(0, 3).map(([client_name, client_email], n) => ({ row: n + 2, errors: [], warnings: n === 2 ? ["Outside your working hours."] : [], start: at(12, `${15 + 2 * n}:00`), client_name, client_email, service: "First meeting" })), { row: 5, errors: ["Clashes with row 2 in this file."], warnings: [], start: null, client_name: "Lotus Events", client_email: "hello@lotus.example", service: "First meeting" }] } };
+// --- CSV files are really read, with simpler checks than on the server.
+const FIELDS: Record<string, [string, string, boolean, RegExp][]> = {
+  "/csv": [["client_name", "Client name", true, /name|client|customer/i], ["client_email", "Client email", true, /mail/i], ["description", "Description", true, /desc|item|work|service|product/i], ["quantity", "Quantity", false, /qty|quantity/i], ["unit_price", "Price", true, /price|rate|amount/i]],
+  "/appointments/csv": [["client_name", "Client name", true, /name|client|customer/i], ["client_email", "Client email", true, /mail/i], ["service", "Service", true, /service|treatment|type/i], ["date", "Date", true, /date|day/i], ["time", "Time", true, /time/i]] };
+function table(text: string): string[][] {
+  const rows: string[][] = [[]]; let cell = "", quoted = false;
+  const first = text.split("\n")[0], comma = first.split(";").length > first.split(",").length ? ";" : ",";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) { if (c !== '"') cell += c; else if (text[i + 1] === '"') { cell += c; i++; } else quoted = false; }
+    else if (c === '"') quoted = true;
+    else if (c === comma || c === "\n") { rows.at(-1)!.push(cell.trim()); cell = ""; if (c === "\n") rows.push([]); }
+    else if (c !== "\r") cell += c;
+  }
+  rows.at(-1)!.push(cell.trim());
+  return rows.filter((x) => x.some(Boolean));
+}
+async function readCsv(kind: string, form: FormData) {
+  const content = (await (form.get("file") as File).text()).replace(/^\ufeff/, ""), [headers, ...rows] = table(content);
+  if (!rows.length) throw new DemoError("The file needs a row of column names and at least one row below it.");
+  const mapping: Record<string, string> = {};
+  for (const [field, , , looks] of [...FIELDS[kind]].sort((x) => x[0] === "client_name" ? 1 : -1)) { const h = headers.find((x) => looks.test(x) && !Object.values(mapping).includes(x)); if (h) mapping[field] = h; }
+  return { content, headers, rows: rows.length, sample: rows.slice(0, 3).map((x) => Object.fromEntries(headers.map((h, n) => [h, x[n] ?? ""]))), mapping, fields: FIELDS[kind].map(([name, label, required]) => ({ name, label, required })) };
+}
+function checkCsv(kind: string, b: any): Row[] {
+  const [headers, ...rows] = table(b.content), missing = FIELDS[kind].filter((f) => f[2] && !b.mapping[f[0]]).map((f) => f[1]);
+  if (missing.length) throw new DemoError(`Choose a column for: ${missing.join(", ")}.`);
+  const taken: [string, string, number][] = [];
+  return rows.map((x, n) => {
+    const v: Row = Object.fromEntries(FIELDS[kind].map(([f]) => [f, x[headers.indexOf(b.mapping[f])] ?? ""])), row = n + 2, errors = FIELDS[kind].filter((f) => f[2] && !v[f[0]]).map((f) => `${f[1]} is empty.`);
+    if (v.client_email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.client_email)) errors.push("Client email is not a valid email address.");
+    if (kind === "/csv") {
+      const quantity = v.quantity || "1", unit_price = v.unit_price.replace(/[₹,\s]/g, ""), amount = lineTotal(quantity, unit_price);
+      if (amount === null && v.unit_price) errors.push("Quantity or price is not a plain number.");
+      return { ...v, row, errors, quantity, unit_price, issue_date: today, due_date: null, total: fromPaise(amount ?? 0n), blocked: false };
+    }
+    const s = calendar.services.find((y: Row) => y.active && y.name.toLowerCase() === v.service.toLowerCase()), d = v.date.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/), t = v.time.match(/^(\d{1,2})[:.]?(\d{2})?\s*(am|pm)?$/i), warnings: string[] = [];
+    if (v.service && !s) errors.push(`There is no service called “${v.service}”.`);
+    const day = d ? `${d[3]}-${d[2].padStart(2, "0")}-${d[1].padStart(2, "0")}` : v.date, hour = t ? (Number(t[1]) % (t[3] ? 12 : 24)) + (/pm/i.test(t[3] ?? "") ? 12 : 0) : 0;
+    const start = t && !Number.isNaN(Date.parse(day)) ? local(`${day}T${String(hour).padStart(2, "0")}:${t[2] ?? "00"}`) : null;
+    if (v.date && v.time && !start) errors.push("Write the date like 31/01/2027 and the time like 14:30 or 2:30 PM.");
+    if (start && s && !errors.length) {
+      const end = plus(start, s.minutes), other = taken.find((y) => y[0] < end && y[1] > start);
+      if (Date.parse(start) < Date.now()) errors.push("The time is in the past.");
+      if (appointments.some((a) => a.status !== "cancelled" && a.starts_at < end && a.ends_at > start)) errors.push("Clashes with an appointment in your calendar.");
+      if (other) errors.push(`Clashes with row ${other[2]} in this file.`);
+      if (!errors.length) { taken.push([start, end, row]); if (!Object.values(free(s.minutes, day, 1)).flat().includes(start)) warnings.push("Outside your working hours."); }
+    }
+    return { ...v, row, errors, warnings, start, service_id: s?.id };
+  });
+}
+/** Keeps an uploaded picture in this browser, made small enough to fit. */
+async function savePicture(path: string, form: FormData) {
+  const image = await createImageBitmap(form.get("file") as File).catch(() => { throw new DemoError("Use a PNG, JPG or WebP picture."); });
+  const scale = Math.min(1, 1000 / Math.max(image.width, image.height)), c = document.createElement("canvas");
+  c.width = image.width * scale; c.height = image.height * scale;
+  const x = c.getContext("2d")!; x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(image, 0, 0, c.width, c.height);
+  try { localStorage.setItem(pictureKey(path), c.toDataURL("image/jpeg", 0.8)); } catch { throw new DemoError("This browser has no room for the picture."); }
+}
 
 const GET: [RegExp, (m: string[], q: URLSearchParams) => any][] = [
   [/^\/me$/, () => ({ business: biz.name, status: "active", email: "owner@example.com", test_mail: false })],
@@ -123,7 +181,7 @@ const GET: [RegExp, (m: string[], q: URLSearchParams) => any][] = [
   [/^\/invitations\/([^/]+)$/, ([, id]) => { const e = find(invitations, id); return { ...eventRow(e), ...pick(e, "message", "has_image", "emails", "problems"), url: link(`/v/${e.id}`) }; }],
   [/^\/invitations\/([^/]+)\/guests$/, ([, id], q) => { const e = find(invitations, id); return { title: e.title, totals: totals(e), ...list(e.guests.filter((g: Row) => !q.get("answer") || g.answer === q.get("answer"))) }; }],
   [/^\/public\/site$/, () => ({ legal_name: "", legal_address: "", support_email: "support@example.com", support_phone: "", plans: PLANS })],
-  [/^\/public\/invoices\/(.+)$/, ([, id]) => { const i = find(invoices.filter((x) => x.status === "sent"), id); return { ...pick(i, "number", "issue_date", "due_date", "notes", "total", "items"), client: { name: i.client_name, email: i.client_email, address: i.client_address }, business: { ...company(), upi_id: "", payment_link: "https://example.com/pay", logo: "" }, paid: i.payment_status === "paid", upi_url: "", upi_qr: "" }; }],
+  [/^\/public\/invoices\/(.+)$/, ([, id]) => { const i = find(invoices, id); return { ...pick(i, "number", "issue_date", "due_date", "notes", "total", "items"), client: { name: i.client_name, email: i.client_email, address: i.client_address }, business: { ...company(), upi_id: "", payment_link: biz.payment_link, logo: biz.has_logo ? localStorage.getItem(pictureKey("logo")) ?? "" : "" }, paid: i.payment_status === "paid", upi_url: "", upi_qr: "" }; }],
   [/^\/public\/appointments\/([^/]+)$/, ([, id]) => { const a = find(appointments, id); return { business: company(), timezone: calendar.timezone, ...pick(a, "service", "starts_at", "ends_at", "status", "requested_start"), past: past(a) }; }],
   [/^\/public\/appointments\/([^/]+)\/times$/, ([, id], q) => ({ days: free(find(appointments, id).minutes, q.get("first") ?? today, 7) })],
   [/^\/public\/booking\/([^/]+)$/, () => ({ business: company(), timezone: calendar.timezone, open: calendar.enabled, captcha_key: "", days_ahead: 60, services: calendar.services.filter((s: Row) => s.active).map((s: Row) => pick(s, "id", "name", "minutes")) })],
@@ -149,10 +207,10 @@ const POST: [RegExp, (m: string[], b: any) => any][] = [
   [/^DELETE \/invoices\/(.+)$/, ([, id]) => { invoices.splice(invoices.indexOf(find(invoices, id)), 1); return done; }],
   [/^POST \/invoices\/send$/, (_, b) => { for (const id of b.invoice_ids) { const i = find(invoices, id); i.status = "sent"; i.sends.unshift(send("invoice", i.number, i.id, i.client_email, new Date().toISOString(), { response: "Sample only. No email was sent." })); } return { queued: b.invoice_ids.length }; }],
   [/^POST \/invoices\/(.+)\/paid$/, ([, id], b) => { Object.assign(find(invoices, id), { payment_status: b.paid ? "paid" : "unpaid", paid_on: b.paid ? today : null }); return done; }],
-  [/^POST (\/csv|\/appointments\/csv)\/read$/, ([, k]) => { const c = CSV[k]; return { name: "sample.csv (the sample version uses its own file)", content: "sample", headers: c.fields.map((f) => f[1]), rows: c.rows.length, sample: [Object.fromEntries(c.fields.map((f, n) => [f[1], c.row[n]]))], mapping: Object.fromEntries(c.fields.map((f) => [f[0], f[1]])), fields: c.fields.map(([name, label, required]) => ({ name, label, required })) }; }],
-  [/^POST (\/csv|\/appointments\/csv)\/preview$/, ([, k]) => ({ rows: CSV[k].rows, total: "26000.00", timezone: calendar.timezone })],
-  [/^POST \/csv\/create$/, () => ({ ids: CLIENTS.slice(0, 4).map(() => { const i = invoice(biz.next_invoice_number++, "draft", 0); invoices.unshift(i); return i.id; }) })],
-  [/^POST \/appointments\/csv\/create$/, () => { const good = CSV["/appointments/csv"].rows.filter((r) => !r.errors.length); good.forEach((r) => book({ ...r, service_id: "v2" }, "csv")); return { booked: good.length }; }],
+  [/^POST (\/csv|\/appointments\/csv)\/read$/, ([, k], b) => readCsv(k, b)],
+  [/^POST (\/csv|\/appointments\/csv)\/preview$/, ([, k], b) => { const rows = checkCsv(k, b); return { rows, total: sum(rows.filter((r) => !r.errors.length && r.total)), timezone: calendar.timezone }; }],
+  [/^POST \/csv\/create$/, (_, b) => ({ ids: checkCsv("/csv", b).filter((r) => !r.errors.length).map((r) => { const i = invoice(biz.next_invoice_number++, "draft", 0); Object.assign(i, pick(r, "client_name", "client_email", "total"), { client_address: "", items: [{ ...pick(r, "description", "quantity", "unit_price"), amount: r.total }] }); invoices.unshift(i); return i.id; }) })],
+  [/^POST \/appointments\/csv\/create$/, (_, b) => { const good = checkCsv("/appointments/csv", b).filter((r) => !r.errors.length); good.forEach((r) => book(r, "csv")); return { booked: good.length }; }],
   [/^POST \/emails\/(.+)\/(resolve|cancel)$/, ([, id, what], b) => { const x = allSends().find((s) => s.id === id)!; Object.assign(x, what === "cancel" ? { status: "cancelled", response: "Cancelled by you", not_before: null } : { status: b.was_sent ? "accepted" : "failed", response: b.was_sent ? "Marked as sent by you" : "Marked as not sent by you" }); const i = invoices.find((v) => v.sends.includes(x)); if (i) i.status = x.status === "accepted" ? "sent" : "failed"; return done; }],
   [/^PUT \/settings$/, (_, b) => Object.assign(biz, b)], [/^PUT \/calendar$/, (_, b) => Object.assign(calendar, b)],
   [/^POST \/services$/, (_, b) => { calendar.services.push({ id: newId(), ...b, active: true }); return done; }], [/^PUT \/services\/(.+)$/, ([, id], b) => Object.assign(find(calendar.services, id), b)],
@@ -166,26 +224,51 @@ const POST: [RegExp, (m: string[], b: any) => any][] = [
   [/^POST \/public\/appointments\/(.+)$/, ([, id], b) => Object.assign(find(appointments, id), b.action === "confirm" ? { status: "confirmed" } : b.action === "cancel" ? { status: "cancelled" } : { requested_start: b.start })],
   [/^POST \/invitations$/, (_, b) => { const f = b.invitation; if (!f.title || !f.place) throw new DemoError("Enter a title and a place."); const e = { ...f, starts_at: local(f.starts_at), id: newId(), rsvp_open: true, taken_down: false, has_image: false, guests: [], emails: {}, problems: [] }; invitations.unshift(e); return { id: e.id }; }],
   [/^PUT \/invitations\/(.+)$/, ([, id], b) => Object.assign(find(invitations, id), b, { starts_at: local(b.starts_at) })],
-  [/^(POST|DELETE) \/invitations\/(.+)\/image$/, ([, m, id]) => Object.assign(find(invitations, id), { has_image: m === "POST" })],
+  [/^(POST|DELETE) \/invitations\/(.+)\/image$/, async ([, m, id], b) => { if (m === "POST") await savePicture(`/invitations/${id}`, b); return Object.assign(find(invitations, id), { has_image: m === "POST" }); }],
+  [/^(POST|DELETE) \/settings\/logo$/, async ([, m], b) => { if (m === "POST") await savePicture("logo", b); return Object.assign(biz, { has_logo: m === "POST" }); }],
   [/^POST \/invitations\/(.+)\/rsvp$/, ([, id], b) => Object.assign(find(invitations, id), { rsvp_open: b.open })],
-  [/^POST \/invitations\/(.+)\/send$/, ([, id], b) => { const n = b.emails.split(/[\s,;]+/).filter(Boolean).length, e = find(invitations, id).emails; e.accepted = (e.accepted ?? 0) + n; return { queued: n, already: 0, blocked: 0 }; }],
+  [/^POST \/invitations\/(.+)\/send$/, ([, id], b) => { const e = find(invitations, id), all: string[] = [...new Set<string>(b.emails.toLowerCase().split(/[\s,;]+/).filter(Boolean))];
+    const wrong = all.find((x) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)); if (!all.length || wrong) throw new DemoError(wrong ? `“${wrong}” is not a valid email address.` : "Enter at least one email address.");
+    const fresh = all.filter((x) => !(e.log ?? []).some((y: Row) => y.to === x));
+    e.log = [...fresh.map((to) => send("invitation", e.title, e.id, to, new Date().toISOString(), { response: "Sample only. No email was sent." })), ...(e.log ?? [])];
+    e.emails.accepted = (e.emails.accepted ?? 0) + fresh.length; return { queued: fresh.length, already: all.length - fresh.length, blocked: 0 }; }],
   [/^DELETE \/invitations\/(.+)\/guests\/(.+)$/, ([, id, g]) => { const e = find(invitations, id); e.guests = e.guests.filter((x: Row) => x.id !== g); return done; }],
-  [/^POST \/public\/invitations\/(.+)\/rsvp$/, (_, b) => { if (!b.name || !b.contact) throw new DemoError("Enter your name and your phone or email."); return done; }],
+  [/^POST \/public\/invitations\/(.+)\/rsvp$/, ([, id], b) => { if (!b.name || !b.contact) throw new DemoError("Enter your name and your phone or email."); const e = find(invitations, id), guest = { id: newId(), name: b.name, contact: b.contact, answer: b.answer, guests: b.answer === "no" ? 0 : b.guests || 1, at: new Date().toISOString() }; e.guests = [guest, ...e.guests.filter((g: Row) => g.contact !== b.contact)]; return done; }],
+  [/^POST \/public\/applications$/, (_, b) => { if (!b.business_name || !b.email) throw new DemoError("Enter your business name and email."); applications.unshift({ notes: "", ...b, id: newId(), status: "new", business_id: null, created_at: new Date().toISOString() }); return done; }],
+  [/^POST \/public\/abuse$/, (_, b) => { const id = newId(); reports.unshift({ ...b, id, reporter_email: b.reporter_email ?? "", status: "open", at: new Date().toISOString(), business_id: null, business: null, page_kind: "", taken_down: false, take_down_url: null }); return done; }],
   [/^POST \/smtp$/, (_, b) => { const { password, imap_password, ...rest } = b, id = newId(); smtp.push({ ...smtp[0], ...rest, id, sent_today: 0, waiting: 0 }); return { id }; }],
   [/^PUT \/smtp\/(.+)$/, ([, id], b) => { const { password, imap_password, ...rest } = b; return Object.assign(find(smtp, id), rest); }], [/^POST \/smtp\/(.+)\/test$/, ([, id]) => find(smtp, id)],
   [/^DELETE \/smtp\/(.+)$/, ([, id]) => { smtp.splice(smtp.indexOf(find(smtp, id)), 1); return done; }],
   [/^POST \/admin\/stop-all$/, (_, b) => { stopAll = b.on; return done; }],
-  [/^POST \/admin\/customers$/, (_, b) => { const c = { ...customers[1], id: newId(), name: b.name ?? b.business_name, email: b.email, signed_up: false }; customers.unshift(c); return { id: c.id }; }],
+  [/^POST \/admin\/customers$/, (_, b) => { if (!b.name || !b.email) throw new DemoError("Enter the business name and email."); const c = { ...customers[0], id: newId(), name: b.name, email: b.email, signed_up: false, plan: "Starter", status: "active", daily_limit: 50, created_at: new Date().toISOString() }; customers.unshift(c); const a = applications.find((x) => x.id === b.application_id); if (a) Object.assign(a, { status: "approved", business_id: c.id }); return { id: c.id }; }],
   [/^PUT \/admin\/customers\/(.+)$/, ([, id], b) => Object.assign(find(customers, id), b)], [/^PUT \/admin\/applications\/(.+)$/, ([, id], b) => Object.assign(find(applications, id), b)],
   [/^POST \/admin\/pages\/(.+)\/(.+)\/take-down$/, ([, , id], b) => Object.assign(find(reports, id), { taken_down: b.down })], [/^POST \/admin\/abuse\/(.+)\/close$/, ([, id]) => Object.assign(find(reports, id), { status: "closed" })],
 ];
 
+// --- Saved in this browser, so changes survive a reload and show in other tabs.
+const KEY = "dakflow-sample";
+const lists = { smtp, invoices, appointments, invitations, payments, customers, applications, reports } as Record<string, Row[]>;
+const starting = JSON.stringify({ biz, calendar, stopAll, last, lists });
+function restore() {
+  if (typeof localStorage === "undefined") return;
+  let saved = localStorage.getItem(KEY);
+  // The dates are counted from today, so a sample older than a week starts again.
+  if (saved && Date.now() - JSON.parse(saved).savedAt > 7 * 864e5) saved = null;
+  const v = JSON.parse(saved ?? starting);
+  Object.assign(biz, v.biz); Object.assign(calendar, v.calendar); stopAll = v.stopAll; last = v.last;
+  for (const [name, rows] of Object.entries(lists)) rows.splice(0, rows.length, ...(v.lists[name] ?? []));
+}
+function save() {
+  if (typeof localStorage !== "undefined") try { localStorage.setItem(KEY, JSON.stringify({ savedAt: Date.now(), biz, calendar, stopAll, last, lists })); } catch { /* full or blocked: changes last until a reload */ }
+}
+
 export async function demo(method: string, address: string, body?: unknown): Promise<any> {
   const [path, query = ""] = address.split("?");
+  restore();
   if (method === "GET") {
     for (const [route, answer] of GET) { const m = path.match(route); if (m) return structuredClone(answer(m, new URLSearchParams(query))); }
     throw new DemoError(`The sample has no data for ${path}`, 404);
   }
-  for (const [route, act] of POST) { const m = `${method} ${path}`.match(route); if (m) return structuredClone(act(m, body)); }
+  for (const [route, act] of POST) { const m = `${method} ${path}`.match(route); if (m) { const answer = structuredClone(await act(m, body)); save(); return answer; } }
   return done; // everything else only shows its thank-you message
 }

@@ -28,7 +28,7 @@ export default function Invoice() {
       {d.taken_down && <Note kind="error"><span>We took this invoice page down after a report. Contact us.</span></Note>}
       <div className="split">
         <InvoiceSheet inv={{ ...d, due_date: d.due_date ?? "", paid: d.payment_status === "paid", client: { name: d.client_name, address: [d.client_address, d.client_email].filter(Boolean).join("\n") },
-          business: { name: biz.data?.name ?? "", address: biz.data?.address ?? "", email: biz.data?.email ?? "", phone: biz.data?.phone ?? "", logo: biz.data?.has_logo ? "/api/settings/logo" : "" } }} />
+          business: { name: biz.data?.name ?? "", address: biz.data?.address ?? "", email: biz.data?.email ?? "", phone: biz.data?.phone ?? "", logo: biz.data?.has_logo ? fileUrl("/settings/logo") : "" } }} />
         <div className="stack">
           <h2>Email</h2>
           <p><Status of={d.status} /></p>
