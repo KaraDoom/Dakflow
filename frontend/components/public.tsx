@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 
 /** The frame around pages that a customer's clients and guests see. */
 export function PublicFrame({ page, wide, children }: { page: string; wide?: boolean; children: React.ReactNode }) {

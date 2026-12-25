@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useEffect, useState } from "react";
 import { Button, ErrorNote, Field } from "@/components/ui";
 import { api, useAction } from "@/lib/api";

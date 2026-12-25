@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/link";
 import { Button, Confirm, Empty, ErrorNote, Field, Head, Load, Pager, Status, useQuery } from "@/components/ui";
 import { api, useAction, useApi } from "@/lib/api";
 import { dateTime } from "@/lib/format";

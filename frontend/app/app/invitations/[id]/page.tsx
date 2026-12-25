@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { InvitationCard } from "@/components/card";

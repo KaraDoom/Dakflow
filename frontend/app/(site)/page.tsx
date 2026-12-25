@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 import { InvoiceSheet } from "@/components/sheet";
 import { Prices } from "@/components/prices";
 import { fromApi } from "@/lib/server";

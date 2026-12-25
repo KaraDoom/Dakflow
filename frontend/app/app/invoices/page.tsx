@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useEffect, useState } from "react";
 import { InvoiceTable, SendPanel, sendable } from "@/components/invoices";
 import { Button, Empty, Field, Head, Load, Note, Pager, useQuery } from "@/components/ui";

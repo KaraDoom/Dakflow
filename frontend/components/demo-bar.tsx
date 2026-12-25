@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/link";
 
 const VIEWS = [["/app/invoices", "Invoices"], ["/app/appointments", "Appointments"], ["/app/invitations", "Invitations"], ["/admin", "Admin"], ["/", "Public site"], ["/b/sample", "Booking page"], ["/i/i46", "Client’s invoice"], ["/a/a4", "Client’s appointment"], ["/v/e1", "Guest’s invitation"]];
 

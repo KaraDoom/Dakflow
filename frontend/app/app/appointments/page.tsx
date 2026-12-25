@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useEffect, useState } from "react";
 import { Empty, Field, Head, Load, Pager, Status, Table, useQuery } from "@/components/ui";
 import { useApi } from "@/lib/api";

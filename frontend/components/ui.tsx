@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { cloneElement, ReactElement, ReactNode, Suspense, useEffect, useId, useState } from "react";
 import type { ApiError } from "@/lib/api";

@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/link";
 import { emailName, emailPage, EmailResult } from "@/components/emails";
 import { Confirm, Empty, ErrorNote, Field, Head, Load, Pager, Table, useQuery } from "@/components/ui";
 import { api, useAction, useApi } from "@/lib/api";
