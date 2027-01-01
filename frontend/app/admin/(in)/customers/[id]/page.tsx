@@ -32,7 +32,7 @@ function Details({ d, reload }: { d: any; reload: () => Promise<void> }) {
           <PaymentFields value={pay} onChange={setPay} error={paying.error} /><ErrorNote error={paying.error} />
           <div className="row"><Button main type="submit" busy={paying.busy}>Record payment</Button><Button onClick={() => setPay(null)}>Go back</Button></div></form>
           : <div><Button onClick={() => { setDone(""); setPay({ ...NEW_PAYMENT }); }}>Record a payment</Button></div>}
-        <PaymentTable rows={d.payments} />
+        <PaymentTable rows={d.payments} undo={(id) => act.run(async () => { await api("POST", `/admin/payments/${id}/undo`); setDone("The payment is undone."); await reload(); })} />
         <div className="row row--between"><h2>Email accounts (SMTP)</h2><Button busy={act.busy} onClick={() => open("/app/email-accounts/new")}>Connect account</Button></div>
         {d.accounts.length ? d.accounts.map((a: any) => <Account key={a.id} a={a} busy={act.busy} open={open} />) : <Empty title="None connected yet" />}
       </div>
@@ -47,13 +47,15 @@ function Details({ d, reload }: { d: any; reload: () => Promise<void> }) {
               : d.booking.missing[0] === "taken_down" && <Link className="btn" href="/admin/abuse">Abuse reports</Link>}</li></ul>
         <h2>Daily sending limit</h2>
         <form className="stack" onSubmit={(e) => { e.preventDefault(); change({ daily_limit: limit === "" ? null : Number(limit) }, "Daily limit saved."); }}>
-          <Field label="Emails a day" help={`Leave empty for automatic: the limit grows while few emails bounce. Now ${count(d.daily_limit)} a day, ${count(d.sent_today)} sent today.${d.needed_per_day > d.daily_limit ? ` This plan needs about ${d.needed_per_day} a day to use every email.` : ""}`}><input inputMode="numeric" placeholder="Automatic" value={limit} onChange={(e) => setLimit(e.target.value)} /></Field>
+          <Field label="Emails a day" help={`Leave empty for automatic: 10 a day until SPF, DKIM and DMARC pass, then it grows while few emails bounce. Your own number always counts, but without those checks emails can land in spam. Now ${count(d.daily_limit)} a day, ${count(d.sent_today)} sent today.${d.needed_per_day > d.daily_limit ? ` This plan needs about ${d.needed_per_day} a day to use every email.` : ""}`}><input inputMode="numeric" placeholder="Automatic" value={limit} onChange={(e) => setLimit(e.target.value)} /></Field>
           <div><Button type="submit" busy={act.busy} disabled={!/^\d*$/.test(limit) || limit === String(d.fixed_limit ?? "")}>Save limit</Button></div></form>
         <h2>Account</h2>
         {!d.signed_up && <p className="small muted">They have not set a password yet.</p>}
         <div className="row"><Button busy={act.busy} onClick={() => act.run(async () => { await api("POST", `/admin/customers/${d.id}/password-link`); setDone(`A new password link was emailed to ${d.login_email}.`); })}>Email a password link</Button>
           {d.status === "active" ? <Confirm danger busy={act.busy} label="Suspend account" question="Sending stops at once." yes="Suspend" onYes={() => change({ status: "suspended" }, "The account is suspended.")} />
             : <Button busy={act.busy} onClick={() => change({ status: "active" }, "The account is active again.")}>Make active again</Button>}</div>
+        <Contact d={d} onSaved={async (text) => { setDone(text); await reload(); }} />
+        <Delete d={d} />
       </div>
     </div></>;
 }
@@ -62,6 +64,29 @@ const FEATURES: [string, string][] = [["proposals", "Proposals"], ["invoices", "
 const WHY: Record<string, string> = { keys: "The Cloudflare keys are missing in Set-up.", off: "Appointments are turned off.", suspended: "The account is suspended.", taken_down: "You took the page down.",
   service: "They have not added a service.", customer: "It is not switched on in their booking settings." };
 const SECURITY: Record<string, string> = { ssl: "SSL", starttls: "STARTTLS", none: "none" };
+
+function Contact({ d, onSaved }: { d: any; onSaved: (text: string) => Promise<void> }) {
+  const { busy, error, run } = useAction(), [f, setF] = useState({ contact_name: d.contact_name, login_email: d.login_email });
+  const same = f.contact_name.trim() === d.contact_name && f.login_email.trim().toLowerCase() === d.login_email;
+  return <form className="stack" noValidate onSubmit={(e) => { e.preventDefault(); run(async () => {
+    const r = await api("PUT", `/admin/customers/${d.id}/contact`, f), moved = f.login_email.trim().toLowerCase() !== d.login_email;
+    await onSaved(!moved ? "Contact saved." : r.signed_up ? "Sign-in email changed. Their password stays the same." : "Sign-in email changed. Now email them a password link."); }); }}>
+    <Field label="Contact person"><input value={f.contact_name} onChange={(e) => setF({ ...f, contact_name: e.target.value })} autoComplete="off" /></Field>
+    <Field label="Sign-in email" help="Changing it signs them out. They then sign in with the new email." error={error?.field === "login_email" ? error.message : undefined}><input type="email" value={f.login_email} onChange={(e) => setF({ ...f, login_email: e.target.value })} autoComplete="off" /></Field>
+    {error?.field !== "login_email" && <ErrorNote error={error} />}
+    <div><Button type="submit" busy={busy} disabled={same}>Save contact</Button></div></form>;
+}
+
+function Delete({ d }: { d: any }) {
+  const { busy, error, run } = useAction(), router = useRouter(), [name, setName] = useState(""), [open, setOpen] = useState(false);
+  return <section className="section"><h2>Delete this customer</h2>
+    <p className="small muted">For a customer who leaves or asks for it. It deletes their sign-in, email accounts, invoices, appointments, invitations and everything else. Only their name and payments stay, for your accounts.</p>
+    {open ? <form className="stack" noValidate onSubmit={(e) => { e.preventDefault(); run(async () => { await api("POST", `/admin/customers/${d.id}/delete`, { name }); router.replace("/admin/customers"); }); }}>
+      <Field label={`Type “${d.name}” to delete it for good`} help="This cannot be undone." error={error?.field === "name" ? error.message : undefined}><input value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" /></Field>
+      {error?.field !== "name" && <ErrorNote error={error} />}
+      <div className="row"><Button danger type="submit" busy={busy} disabled={!name.trim()}>Delete for good</Button><Button onClick={() => setOpen(false)}>Go back</Button></div></form>
+      : <div><Button danger onClick={() => setOpen(true)}>Delete customer</Button></div>}</section>;
+}
 
 /** Everything about one connected address, except its passwords. */
 function Account({ a, busy, open }: { a: any; busy: boolean; open: (path: string) => void }) {

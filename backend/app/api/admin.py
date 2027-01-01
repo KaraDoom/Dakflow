@@ -6,13 +6,13 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 
 from .. import activity, invoicing, ledger, pace, sender, services, sysmail
 from ..config import plan, plans, settings
 from ..errors import Problem
 from ..invoicing import Email
-from ..models import (AbuseReport, Activity, Application, Batch, Business, Calendar, CompanyDetails, Control, Payment, Send,
+from ..models import (AbuseReport, Activity, Application, AuthToken, Batch, Business, Calendar, CompanyDetails, Control, LoginSession, Payment, Send,
                       Service, SmtpAccount, Subscription, User)
 from ..sender import sent_today
 from ..timeutil import day_start, now, today
@@ -258,26 +258,49 @@ class PaymentRequest(PaymentIn):
 
 @router.post("/customers/{id}/payments")
 def add_payment(id: UUID, data: PaymentRequest, s: AdminDb):
-    find(s, Business, id)
+    _customer(s, id)
     result = invoicing.once(s, id, f"pay:{data.key}"[:80], lambda: {"id": str(_record_payment(s, id, data).id)})
     s.commit()
     return result
 
 
-def _payment_row(x: Payment, name: str) -> dict:
+def _payment_row(x: Payment, name: str, gone: bool = False) -> dict:
     return {"id": x.id, "business_id": x.business_id, "business": name, "kind": x.kind, "plan": x.plan_code,
             "interval": x.interval, "amount": x.amount, "paid_on": x.paid_on, "method": x.method,
-            "reference": x.reference, "note": x.note}
+            "reference": x.reference, "note": x.note, "undone_at": x.undone_at, "deleted": gone}
+
+
+@router.post("/payments/{id}/undo")
+def undo_payment(id: UUID, s: AdminDb):
+    """For a payment that was recorded by mistake. The row stays, marked as undone."""
+    business_id = find(s, Payment, id).business_id
+    _customer(s, business_id)
+    ledger.lock_business(s, business_id)
+    pay = s.scalars(select(Payment).where(Payment.id == id).execution_options(populate_existing=True)).one()
+    if pay.undone_at:
+        raise Problem("This payment was already undone.", 409)
+    ledger.undo_payment(s, pay)
+    activity.record(s, "admin", "Payment undone", f"{pay.kind} {plans()["currency"]} {pay.amount} {pay.method}", business_id)
+    s.commit()
+    return {"ok": True}
 
 
 @router.get("/payments")
 def payments(s: AdminDb, p: int = 1):
-    rows, more = page(s, select(Payment, Business.name).join(Business, Business.id == Payment.business_id)
+    rows, more = page(s, select(Payment, Business.name, Business.status == "deleted").join(Business, Business.id == Payment.business_id)
                       .order_by(Payment.created_at.desc()), p)
-    return {"rows": [_payment_row(x, n) for x, n in rows], "more": more}
+    return {"rows": [_payment_row(*r) for r in rows], "more": more}
 
 
 # --- Customers ----------------------------------------------------------------------------
+
+def _customer(s, id: UUID) -> Business:
+    """A customer who was not deleted."""
+    b = find(s, Business, id)
+    if b.status == "deleted":
+        raise Problem("This customer was deleted.", 404)
+    return b
+
 
 class CustomerIn(BaseModel):
     application_id: UUID | None = None
@@ -325,7 +348,8 @@ def customers(s: AdminDb, q: str = "", p: int = 1):
              .order_by(Business.created_at.desc()))
     if q.strip():
         query = query.where(or_(Business.name.icontains(q.strip(), autoescape=True),
-                                Business.email.icontains(q.strip(), autoescape=True)))
+                                Business.email.icontains(q.strip(), autoescape=True),
+                                User.email.icontains(q.strip(), autoescape=True)))
     rows, more = page(s, query, p)
     daily = pace.business_limits(s, [r[0] for r in rows])
     return {"rows": [{"id": b.id, "name": b.name, "email": b.email, "status": b.status, "daily_limit": daily[b.id],
@@ -345,7 +369,7 @@ def _booking(s, b: Business) -> dict:
 
 @router.get("/customers/{id}")
 def customer(id: UUID, s: AdminDb):
-    b = find(s, Business, id)
+    b = _customer(s, id)
     usage = usage_of(s, id)
     user = s.scalars(select(User).where(User.business_id == id)).one()
     accounts = s.scalars(select(SmtpAccount).where(SmtpAccount.business_id == id, SmtpAccount.deleted_at.is_(None))).all()
@@ -371,7 +395,7 @@ class CustomerUpdate(BaseModel):
 
 @router.put("/customers/{id}")
 def update_customer(id: UUID, data: CustomerUpdate, s: AdminDb):
-    find(s, Business, id)
+    _customer(s, id)
     b = ledger.lock_business(s, id)
     if "daily_limit" in data.model_fields_set and data.daily_limit != b.daily_limit:  # null means automatic
         words = ["automatic" if n is None else str(n) for n in (b.daily_limit, data.daily_limit)]
@@ -384,6 +408,51 @@ def update_customer(id: UUID, data: CustomerUpdate, s: AdminDb):
     if data.status and data.status != b.status:
         activity.record(s, "admin", "Account suspended" if data.status == "suspended" else "Account active again", b.name, id)
         b.status = data.status
+    s.commit()
+    return {"ok": True}
+
+
+class Contact(Trimmed):
+    contact_name: str = Field(default="", max_length=200)
+    login_email: Email
+
+
+@router.put("/customers/{id}/contact")
+def change_contact(id: UUID, data: Contact, s: AdminDb):
+    """A new sign-in email ends open sign-ins and unused password links. The password stays the same."""
+    _customer(s, id)
+    b = ledger.lock_business(s, id)
+    b.contact_name = data.contact_name
+    user = s.scalars(select(User).where(User.business_id == id)).one()
+    old = user.email
+    if data.login_email != old:
+        if s.scalar(select(User.id).where(User.email == data.login_email)):
+            raise Problem("Another customer signs in with this email.", 409, "login_email")
+        user.email = data.login_email
+        if b.email == old:  # never changed by the customer, so it was only a copy
+            b.email = data.login_email
+        s.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
+        s.execute(update(AuthToken).where(AuthToken.user_id == user.id, AuthToken.used_at.is_(None)).values(used_at=now()))
+        activity.record(s, "admin", "Sign-in email changed", f"{old} to {data.login_email}", id)
+    s.commit()
+    return {"ok": True, "signed_up": user.password_hash is not None}
+
+
+class DeleteCustomer(BaseModel):
+    name: str  # typed by the admin, so that the wrong customer is not deleted by a slip
+
+
+@router.post("/customers/{id}/delete")
+def delete_customer(id: UUID, data: DeleteCustomer, s: AdminDb):
+    """Deletes all their data for good. Only the name and the payments stay, for the accounts."""
+    _customer(s, id)
+    b = ledger.lock_business(s, id)
+    if " ".join(data.name.split()).lower() != " ".join(b.name.split()).lower():
+        raise Problem("The name is not the same. Nothing was deleted.", field="name")
+    if s.scalar(select(Send.id).where(Send.business_id == id, Send.status == "sending").limit(1)):
+        raise Problem("An email of this customer is going out right now. Try again in a minute.", 409)
+    s.execute(select(func.erase_business(id)))
+    activity.record(s, "admin", "Customer deleted", "All their data was deleted. The payments are kept.", id)
     s.commit()
     return {"ok": True}
 

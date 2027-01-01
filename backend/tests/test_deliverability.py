@@ -148,6 +148,7 @@ def test_booking_confirmation_goes_before_a_batch(tenant, smtp, gaps):
 
 
 def test_reminders_pass_our_limits_but_not_the_providers(tenant, smtp):
+    automatic(tenant)
     account(tenant, dkim="missing")
     queue(tenant, 12)
     sender.run_account(tenant.account)
@@ -189,7 +190,31 @@ def test_stop_all_suspension_and_zero_also_stop_reminders(tenant, smtp, admin):
     assert len(smtp.messages) == 1
 
 
+def test_every_screen_says_when_an_email_waits_until_tomorrow(tenant, smtp):
+    automatic(tenant)
+    account(tenant, dkim="missing")
+    queue(tenant, 9)
+    last = tenant.invoice()
+    get = lambda path: tenant.http.get(path).json()
+    assert get("/api/smtp")[0]["today_left"] == 1
+    tenant.send(last)
+    assert get(f"/api/invoices/{last}")["sends"][0]["hold"] is None and get("/api/dashboard")["held"] == []
+    sender.run_account(tenant.account)
+    late = tenant.invoice()
+    tenant.send(late)
+    hold = get(f"/api/invoices/{late}")["sends"][0]["hold"]
+    assert hold["why"] == "limit" and hold["until"] and get("/api/smtp")[0]["today_left"] == 0
+    assert get("/api/emails?status=queued")["rows"][0]["hold"] == hold
+    assert [(h["count"], h["why"]) for h in get("/api/dashboard")["held"]] == [(1, "limit")]
+    remind(tenant)
+    row = next(x for x in get("/api/emails?status=queued")["rows"] if x["kind"] == "reminder")
+    assert row["hold"] is None  # reminders still go out on time
+    account(tenant, status="failed")
+    assert get(f"/api/invoices/{late}")["sends"][0]["hold"]["why"] == "account"
+
+
 def test_no_sign_in_when_nothing_may_be_sent(tenant, smtp, monkeypatch):
+    automatic(tenant)
     account(tenant, spf="invalid")
     queue(tenant, 11)
     sender.run_account(tenant.account)
@@ -356,16 +381,18 @@ def deliver(t, headers, folder="INBOX"):
 
 
 def test_check_email_lifts_the_limit(tenant, smtp, inbox):
+    automatic(tenant)
     row = start(tenant, smtp)
     assert (row["spf"], row["today_limit"], row["verified"]) == ("waiting", 10, False)
     assert [f["check"] for f in row["dns_fixes"]] == ["spf", "dmarc"]
     assert tenant.sends() == [] and tenant.usage()["used"] == 0  # the check is never counted
     deliver(tenant, GMAIL)
     row = tenant.http.get("/api/smtp").json()[0]
-    assert row["verified"] and row["dns_fixes"] == [] and row["today_limit"] == 10000
+    assert row["verified"] and row["dns_fixes"] == [] and row["today_limit"] == 50
 
 
 def test_check_email_in_spam_is_found_and_explains_what_to_add(tenant, smtp, inbox):
+    automatic(tenant)
     start(tenant, smtp, host="127.0.0.1")
     deliver(tenant, GMAIL.replace("dkim=pass", "dkim=none"), folder="[Gmail]/Spam")
     row = tenant.http.get("/api/smtp").json()[0]
@@ -432,6 +459,7 @@ def test_a_test_does_not_lift_the_providers_pause(tenant):
 
 
 def test_without_a_check_inbox_the_limit_stays_low(tenant, admin):
+    automatic(tenant)
     account(tenant, **dict.fromkeys(PASS, "unchecked"))
     row = tenant.http.post(f"/api/smtp/{tenant.account}/test").json()
     assert row["status"] == "ok" and row["today_limit"] == 10 and row["check_problem"] == "no inbox"
@@ -557,10 +585,12 @@ def test_admin_number_replaces_the_steps(growing, admin):
     assert (admin.get(url).json()["daily_limit"], admin.get(url).json()["fixed_limit"]) == (50, None)
     admin.put(url, json={"daily_limit": 300})
     history(growing, 3, 50)
-    assert review(growing) == 10000 and account(growing).warm_step == 0
+    assert review(growing) == 300 and account(growing).warm_step == 0
     assert (admin.get(url).json()["daily_limit"], admin.get(url).json()["fixed_limit"]) == (300, 300)
     account(growing, dmarc="missing")
-    assert review(growing) == 10  # the 10 a day rule stays
+    assert review(growing) == 300  # the admin decided, so the 10 a day rule is off too
+    row = growing.http.get("/api/smtp").json()[0]
+    assert row["today_limit"] == 300 and row["fixed_limit"] and not row["verified"]
     account(growing, dmarc="pass")
     admin.put(url, json={"status": "active"})  # other changes leave it alone
     assert admin.get(url).json()["fixed_limit"] == 300

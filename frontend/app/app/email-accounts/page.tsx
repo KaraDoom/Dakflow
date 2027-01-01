@@ -9,7 +9,7 @@ const CHECKS: [string, string][] = [["spf", "SPF"], ["dkim", "DKIM"], ["dmarc", 
 
 export default function Accounts() {
   const from = useApi<any[]>("/smtp", 15000);
-  return <><Head title="Email accounts" sub="Invoices are sent from these addresses, through your own provider."><Link className="btn btn--main" href="/app/email-accounts/new">Connect account</Link></Head>
+  return <><Head title="Email accounts" sub="Everything you send goes out from these addresses, through your own provider."><Link className="btn btn--main" href="/app/email-accounts/new">Connect account</Link></Head>
     <Load from={from}>{(rows) => rows.length ? <>{rows.map((a) => <Account key={a.id} a={a} reload={from.reload} />)}</>
       : <Empty title="No email account yet"><p className="muted">You need the server name, username and password from your email provider.</p></Empty>}</Load></>;
 }
@@ -28,7 +28,7 @@ function Account({ a, reload }: { a: any; reload: () => void }) {
     </dl>
     {a.imap_status === "failed" && <Note kind="error"><span className="wrap">The bounce inbox could not be opened: {a.imap_detail}</span></Note>}
     {a.status === "ok" && !a.verified && <Unverified a={a} />}
-    {a.verified && !a.paused_until && a.limit_reached && <Note><span>Today’s limit is used. New emails go out tomorrow. Appointment reminders still go out on time.</span></Note>}
+    {(a.verified || a.fixed_limit) && !a.paused_until && a.limit_reached && <Note><span>Today’s limit is used. New emails go out tomorrow. Appointment reminders still go out on time.</span></Note>}
     {a.needs_bounce_inbox && <Note><span>Your daily limit cannot grow yet, because Clivoy cannot see which emails bounce.</span><Link className="btn" href={`/app/email-accounts/${a.id}`}>Connect the bounce inbox</Link></Note>}
     <ErrorNote error={error} />
     <div className="row"><Button busy={busy && asked} onClick={() => { setAsked(true); run(async () => { await api("POST", `/smtp/${a.id}/test`); reload(); }).then(() => setAsked(false)); }}>{a.verified || a.status !== "ok" ? "Test now" : "Check again"}</Button>
@@ -48,9 +48,9 @@ const PROBLEMS: Record<string, string> = {
 /** Why the limit is low, and the exact records to add. */
 function Unverified({ a }: { a: any }) {
   return <Note kind="warn"><div className="stack">
-    <div className="stack stack--tight"><p><strong>This address can send {count(a.today_limit)} emails a day until SPF, DKIM and DMARC pass.</strong> They show other mail servers that your emails are real.</p>
+    <div className="stack stack--tight"><p><strong>{a.fixed_limit ? "SPF, DKIM and DMARC do not all pass yet, so some emails can land in spam." : `This address can send ${count(a.today_limit)} emails a day until SPF, DKIM and DMARC pass.`}</strong> They show other mail servers that your emails are real.</p>
       {a.check_waiting ? <p>We sent a check email. The result takes a few minutes.</p> : a.check_problem ? <p>{PROBLEMS[a.check_problem]}</p> : null}
-      {a.limit_reached && <p>Today’s limit is used. New emails go out tomorrow. Appointment reminders still go out on time.</p>}
+      {a.limit_reached && !a.fixed_limit && <p>Today’s limit is used. New emails go out tomorrow. Appointment reminders still go out on time.</p>}
       {a.free_address && !a.check_waiting && !a.check_problem && <p>This is a free address, so you cannot change its DNS. Use your provider’s own server, such as smtp.gmail.com for Gmail, or connect an address on your own domain.</p>}</div>
     {a.dns_fixes.length > 0 && <p>Add these where you manage your domain, then press Check again. Changes can take a few hours.</p>}
     {a.dns_fixes.map((f: any) => <div key={f.check} className="stack stack--tight"><h3>{CHECKS.find(([k]) => k === f.check)![1]}</h3><p>{f.text}</p>

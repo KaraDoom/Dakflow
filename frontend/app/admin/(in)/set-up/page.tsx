@@ -22,7 +22,7 @@ export default function SetUp() {
         <p className="help">Get them at <a href="https://dash.cloudflare.com/?to=/:account/turnstile" target="_blank" rel="noreferrer">Cloudflare Turnstile</a>: press Add widget, enter your Clivoy domain, and copy both keys.</p>
         <Field label="Site key" error={wrong("turnstile_site_key")}><input {...on("turnstile_site_key")} autoCapitalize="none" autoComplete="off" /></Field>
         <Secret label="Secret key" name="turnstile_secret_key" on={on} wrong={wrong} saved={d.groups.booking.has_secret} /></>}</Part>
-      <Part d={d} group="inbox" title="Check inbox" about="Clivoy reads here whether a customer’s address passes SPF, DKIM and DMARC. Without it, every address stays at 10 emails a day." test="Save and test" done="Saved. Clivoy can open the inbox." reload={from.reload}>{(on, wrong) => <>
+      <Part d={d} group="inbox" title="Check inbox" about="Clivoy reads here whether a customer’s address passes SPF, DKIM and DMARC. Without it, every address stays at 10 emails a day, except for customers with your own fixed number." test="Save and test" done="Saved. Clivoy can open the inbox." reload={from.reload}>{(on, wrong) => <>
         <p className="help">Use a new Gmail address that you use for nothing else, with an <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer">app password</a>.</p>
         <Field label="Inbox address" error={wrong("check_inbox_email")}><input {...on("check_inbox_email")} type="email" autoComplete="off" /></Field>
         <Secret label="App password" name="check_inbox_password" on={on} wrong={wrong} saved={d.groups.inbox.has_secret} />

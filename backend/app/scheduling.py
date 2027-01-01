@@ -267,13 +267,14 @@ def preview(s, c: Calendar, content: str, mapping: dict[str, str]) -> list[dict]
 # --- Settings -----------------------------------------------------------------------------
 
 class CalendarIn(BaseModel):
-    enabled: bool
+    """The hours and the online booking are saved on their own. What is left out stays as it is."""
+    enabled: bool | None = None
     smtp_account_id: UUID | None = None
-    hours: list[list[tuple[str, str]]] = Field(min_length=7, max_length=7)
+    hours: list[list[tuple[str, str]]] | None = Field(default=None, min_length=7, max_length=7)
 
 
 def save_calendar(s, c: Calendar, d: CalendarIn) -> None:
-    for day in d.hours:
+    for day in d.hours or []:
         last = time(0)
         try:
             for a, b in day:
@@ -283,17 +284,18 @@ def save_calendar(s, c: Calendar, d: CalendarIn) -> None:
                 last = b
         except ValueError:
             raise Problem("Enter times like 10:00.", field="hours")
-    if d.enabled:
-        sender.usable_account(s, d.smtp_account_id)
-        if not s.scalar(select(Service.id).where(Service.business_id == c.business_id, Service.active).limit(1)):
+    hours = c.hours if d.hours is None else [[list(x) for x in day] for day in d.hours]
+    if (d.enabled or d.enabled is None and c.enabled) and not any(hours):
+        raise Problem("Add working hours first." if d.enabled else "Clients can book online, so keep at least one day open, or close online booking first.",
+                      field="hours")
+    if d.enabled is not None:
+        if d.enabled or d.smtp_account_id:
+            sender.usable_account(s, d.smtp_account_id)
+        if d.enabled and not s.scalar(select(Service.id).where(Service.business_id == c.business_id, Service.active).limit(1)):
             raise Problem("Add a service first.")
-        if not any(d.hours):
-            raise Problem("Add working hours first.", field="hours")
-        if not live().captcha_ready:
+        if d.enabled and not live().captcha_ready:
             raise Problem("Online booking is not switched on yet. Contact us.", 409)
-    elif d.smtp_account_id:
-        sender.usable_account(s, d.smtp_account_id)
-    c.enabled, c.smtp_account_id = d.enabled, d.smtp_account_id
-    c.hours = [[list(x) for x in day] for day in d.hours]
+        c.enabled, c.smtp_account_id = d.enabled, d.smtp_account_id
+    c.hours = hours
 
 

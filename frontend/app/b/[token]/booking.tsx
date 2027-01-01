@@ -18,7 +18,7 @@ export function Booking({ token, d, proposal = "" }: { token: string; d: any; pr
     <p className="sheet__addr">{[d.business.address, d.business.phone, d.business.email].filter(Boolean).join("\n")}</p>
     {d.proposal && <p>About the proposal “{d.proposal.title}”. Booking a time does not accept it.</p>}</div>;
   if (done) return <div className="stack"><h1 className="big">You are booked</h1><p className="lead">{whenNamed(start, d.timezone)} with {d.business.name}</p>
-    {done.emailed ? <p>A confirmation with a calendar invite is on its way to {f.client_email}.</p> : <Note kind="warn"><span>We could not email you a confirmation. Save the link to your appointment page.</span></Note>}
+    {done.late ? <p>A confirmation with a calendar invite will reach {f.client_email} later, maybe tomorrow. Save the link to your appointment page now.</p> : done.emailed ? <p>A confirmation with a calendar invite is on its way to {f.client_email}.</p> : <Note kind="warn"><span>We could not email you a confirmation. Save the link to your appointment page.</span></Note>}
     <div><Link className="btn btn--main" href={`/a/${done.token}`}>Open my appointment</Link></div></div>;
   if (!d.open || !d.services.length) return <div className="stack">{about}<Note kind="warn"><span>Online booking is closed now. Contact {d.business.name} to make an appointment.</span></Note></div>;
   const book = (e: React.FormEvent) => { e.preventDefault(); run(async () => {

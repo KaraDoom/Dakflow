@@ -26,7 +26,7 @@ export default async function Privacy() {
       <li>Cloudflare, on booking pages that use its Turnstile check. It receives technical details, such as your IP address, to check that you are a person</li>
       <li>authorities, when the law requires it</li></ul>
     <p>These companies may keep or handle details in other countries.</p>
-    <h2>How long we keep details</h2><p>We keep an account’s records while the account is open. After that, we keep them until you ask us to delete them. We may have to keep some records longer, such as payments, because the law requires it. If you stop emails from a business, we keep your address on its stop list so that it is not emailed again.</p>
+    <h2>How long we keep details</h2><p>We keep an account’s records while the account is open. After that, we keep them until you ask us to delete them. We may have to keep some records longer, such as payments, because the law requires it. If you stop emails from a business, we keep your address on its stop list, while it uses Clivoy, so that it is not emailed again.</p>
     <h2>Your choices</h2><p>You can ask to see, correct or delete your details, or complain about how we use them. Please <WriteToUs email={c.email} />. If a business used Clivoy to contact you, you can also ask that business.{c.deletion_days && ` When you ask us to delete your details, we do it within ${c.deletion_days} days, except for records that the law requires us to keep and the stop list above.`} Every email that a business sends you through Clivoy has a link to stop more of them. Depending on where you live, you can also complain to your data protection authority.</p>
     <h2>Changes</h2><p>If we change this policy, we put the new version here with a new date.</p></main>;
 }

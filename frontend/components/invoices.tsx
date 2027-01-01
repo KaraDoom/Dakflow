@@ -37,7 +37,7 @@ export function SendPanel({ ids, resend, onSent, onCancel }: { ids: string[]; re
   });
   return <section className="form" aria-label="Send">
     <ErrorNote error={error} />
-    <AccountField from={accounts} />
+    <AccountField from={accounts} emails={n} />
     <p className="small muted">{resend ? "This sends the same invoice again and " : "This "}uses {count(n)} {n === 1 ? "email" : "emails"}{left !== undefined && `. You have ${count(left)} left`}.</p>
     <div className="row"><Button main busy={busy} disabled={!account || !n} onClick={send}>{resend ? "Send again" : n === 1 ? "Send invoice" : `Send ${count(n)} invoices`}</Button>
       {onCancel && <Button onClick={onCancel}>Go back</Button>}</div>

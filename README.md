@@ -102,7 +102,7 @@ replace the `X-Forwarded-For` header with the visitor's address, or visitors can
 ### The check inbox
 
 Clivoy sends one email from each connected address to this inbox, and reads there whether SPF, DKIM and DMARC passed.
-**Without it, every customer stays at 10 emails a day.** The admin home page warns you while it is missing.
+**Without it, every customer stays at 10 emails a day**, except those with a fixed number that you set on the customer's page. The admin home page warns you while it is missing.
 
 1. Create a new Gmail address. Turn on two-step verification, then create an [app password](https://myaccount.google.com/apppasswords).
 2. In the admin panel, open **Set-up**, fill in **Check inbox** and press **Save and test**.
@@ -142,7 +142,7 @@ Make a backup every day and keep it on another machine. `docker compose down -v`
 
 - Fill in `frontend/company.json`. See below.
 - Read the terms, privacy and refund pages. Ask a lawyer to check them, because the law differs by country.
-- The privacy policy says that people can ask you to delete their details. The app has no button for that yet, so it must be done in the database.
+- The privacy policy says that people can ask you to delete their details. For one of your own customers, open the customer in the admin panel and press **Delete customer**. Only the name and the payments stay. Backups keep the old data until you delete them too.
 - Send yourself one real invoice through a real email account, and open it in Gmail.
 - Prices are in US dollars. Prices and limits are in `backend/settings/plans.json`, with a copy in `frontend/plans.json`. Change both, then run the update command again.
 
@@ -188,7 +188,7 @@ After a change in the file, run the update command again, or push to GitHub if t
 - An address sends one email every 5 to 20 seconds, so 50 emails take about 10 minutes. Appointment reminders go first, then other appointment emails.
 - An address can send 10 emails a day until its SPF, DKIM and DMARC checks pass. **Email accounts** shows the customer what to add.
 - After that it starts at 50 a day and grows to 500 while few emails bounce. It grows only if the bounce inbox is connected. Free addresses, such as gmail.com, stop at 100.
-- You can set a fixed number for a customer in the admin panel. Leave it empty for automatic. These numbers are in `backend/settings/plans.json`.
+- You can set a fixed number for a customer in the admin panel. It then counts for every address, also before the checks pass. Leave it empty for automatic. These numbers are in `backend/settings/plans.json`.
 - An appointment holds one email for its reminder when it is booked, so the reminder goes out even after the limit is reached.
 - Extra emails cannot be used while a plan has ended. They come back when the plan is renewed.
 - One row in an invoice CSV makes one invoice. Several items on one invoice need the form.

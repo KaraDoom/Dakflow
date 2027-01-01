@@ -50,20 +50,38 @@ def _fold(line: str) -> str:
     return "\r\n".join([*out, current])
 
 
-def calendar_file(a: Appointment, account: SmtpAccount, business: str, cancel: bool) -> str:
-    stamp = lambda d: d.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    title = _ics_text(f"{a.service_name} with {business}")
+def _stamp(d: datetime) -> str:
+    return d.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def _calendar(method: str, uid: str, title: str, account: SmtpAccount, lines: list[str]) -> str:
     organizer = _line(account.from_name).replace('"', "")
-    lines = [
-        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Clivoy//EN", "CALSCALE:GREGORIAN",
-        f"METHOD:{'CANCEL' if cancel else 'REQUEST'}", "BEGIN:VEVENT", f"UID:{a.id}@clivoy",
-        f"DTSTAMP:{stamp(now())}", f"DTSTART:{stamp(a.starts_at)}", f"DTEND:{stamp(a.ends_at)}",
-        f"SEQUENCE:{a.sequence}", f"SUMMARY:{title}", f"STATUS:{'CANCELLED' if cancel else 'CONFIRMED'}",
-        f'ORGANIZER;CN="{organizer}":mailto:{account.from_email}',
+    return "\r\n".join(map(_fold, [
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Clivoy//EN", "CALSCALE:GREGORIAN", f"METHOD:{method}", "BEGIN:VEVENT",
+        f"UID:{uid}@clivoy", f"DTSTAMP:{_stamp(now())}", f"SUMMARY:{_ics_text(title)}",
+        f'ORGANIZER;CN="{organizer}":mailto:{account.from_email}', *lines, "END:VEVENT", "END:VCALENDAR"])) + "\r\n"
+
+
+def event_file(i: Invitation, account: SmtpAccount) -> str:
+    """Guests reply on the page, not in their calendar, so this only adds the event. An invitation has no end time,
+    so none is made up."""
+    return _calendar("PUBLISH", str(i.id), i.title, account, [
+        f"DTSTART:{_stamp(i.starts_at)}", "SEQUENCE:0", "STATUS:CONFIRMED", f"LOCATION:{_ics_text(i.place)}",
+        f"DESCRIPTION:{_ics_text('See the invitation and reply: ' + invitation_url(i))}", f"URL:{invitation_url(i)}"])
+
+
+def _attach_calendar(m: EmailMessage, ics: str, method: str, name: str) -> None:
+    """Some mail apps read the part inside the message, others the attached file."""
+    m.add_alternative(ics, subtype="calendar", params={"method": method})
+    m.add_attachment(ics.encode(), maintype="application", subtype="ics", filename=name)
+
+
+def calendar_file(a: Appointment, account: SmtpAccount, business: str, cancel: bool) -> str:
+    return _calendar("CANCEL" if cancel else "REQUEST", str(a.id), f"{a.service_name} with {business}", account, [
+        f"DTSTART:{_stamp(a.starts_at)}", f"DTEND:{_stamp(a.ends_at)}", f"SEQUENCE:{a.sequence}",
+        f"STATUS:{'CANCELLED' if cancel else 'CONFIRMED'}",
         f"ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=FALSE:mailto:{a.client_email}",
-        f"DESCRIPTION:{_ics_text('Confirm, cancel or ask for another time: ' + appointment_url(a))}",
-        "END:VEVENT", "END:VCALENDAR"]
-    return "\r\n".join(map(_fold, lines)) + "\r\n"
+        f"DESCRIPTION:{_ics_text('Confirm, cancel or ask for another time: ' + appointment_url(a))}"])
 
 
 def _message(account: SmtpAccount, send: Send, business: str, subject: str, template: str, **values) -> EmailMessage:
@@ -109,6 +127,7 @@ def build(s, account: SmtpAccount, send: Send) -> bytes:
         m = _message(account, send, biz.name, f"Invitation: {i.title}", "notice", heading=i.title,
                      lines=[nice_time(i.starts_at, i.timezone), i.place], body=i.message, url=invitation_url(i),
                      button="See the invitation and reply", contact=biz.email)
+        _attach_calendar(m, event_file(i, account), "PUBLISH", "invitation.ics")
         return m.as_bytes(policy=SMTP)
 
     a = s.get_one(Appointment, send.appointment_id)
@@ -125,7 +144,5 @@ def build(s, account: SmtpAccount, send: Send) -> bytes:
     if send.kind not in ("reminder", "kept"):
         cancel = send.kind == "cancel"
         method = "CANCEL" if cancel else "REQUEST"
-        ics = calendar_file(a, account, biz.name, cancel)
-        m.add_alternative(ics, subtype="calendar", params={"method": method})
-        m.add_attachment(ics.encode(), maintype="application", subtype="ics", filename="appointment.ics")
+        _attach_calendar(m, calendar_file(a, account, biz.name, cancel), method, "appointment.ics")
     return m.as_bytes(policy=SMTP)

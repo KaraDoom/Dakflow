@@ -1,19 +1,21 @@
 "use client";
 import Link from "next/link";
 import { InvoiceTable } from "@/components/invoices";
+import { holdText } from "@/components/send";
 import { Meter } from "@/components/usage";
 import { Empty, Head, Load } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { count, money, when } from "@/lib/format";
 
 export default function Home() {
-  const from = useApi("/dashboard", 30000), me = useApi("/me"), invoices = !!me.data && !me.data.features_off.includes("invoices");
+  const from = useApi("/dashboard", 30000), me = useApi("/me"), has = (f: string) => !!me.data && !me.data.features_off.includes(f), invoices = has("invoices");
   return <>
     <Head title="Home">{invoices && <Link className="btn btn--main" href="/app/invoices/new">Create invoice</Link>}</Head>
     <Load from={from}>{(d) => {
       const steps = [
+        [d.smtp_ready, "Connect your email account and test it, so you can send", d.smtp_count ? "/app/email-accounts" : "/app/email-accounts/new", d.smtp_count ? "Test account" : "Connect email"],
         [d.details_ready, "Add your address and how clients can pay you", "/app/settings", "Open settings"],
-        [d.smtp_ready, "Connect your email account and test it", d.smtp_count ? "/app/email-accounts" : "/app/email-accounts/new", d.smtp_count ? "Test account" : "Connect email"],
+        ...(has("appointments") ? [[d.has_services, "Add a service and your working hours, to take appointments", "/app/appointments/settings", "Booking settings"] as const] : []),
         ...(invoices ? [[!!Object.keys(d.counts).length, "Create your first invoice", "/app/invoices/new", "Create invoice"] as const] : []),
       ] as const;
       const go = (href: string, text: string) => <Link className="btn" href={href}>{text}</Link>, one = (n: number, single: string, many: string) => n === 1 ? `1 ${single}` : `${count(n)} ${many}`;
@@ -21,6 +23,7 @@ export default function Home() {
         ...d.missed_reminders.map((m: any) => ({ key: m.id, text: <><Link href={`/app/appointments/${m.id}`}>{m.client}</Link> did not get the reminder email</>, sub: `${when(m.starts_at, d.timezone)}. ${m.why}`,
           action: m.phone ? <a className="btn" href={`tel:${m.phone.replace(/[^+\d]/g, "")}`}>Call client</a> : go(`/app/appointments/${m.id}`, "Open") })),
         ...(d.smtp_problem ? [{ key: "smtp", text: `The email account “${d.smtp_problem}” stopped working, so its emails are waiting`, action: go("/app/email-accounts", "Fix it") }] : []),
+        ...d.held.map((h: any, n: number) => ({ key: `held${n}`, text: one(h.count, "email is waiting", "emails are waiting"), sub: holdText(h).replace("It goes", h.count === 1 ? "It goes" : "They go"), action: go("/app/emails?status=queued", "See emails") })),
         ...(d.paused_batches ? [{ key: "paused", text: "A group of emails is paused because too many bounced. We will check it with you", action: go("/app/emails", "See emails") }] : []),
         ...(d.time_requests ? [{ key: "times", text: one(d.time_requests, "client asks for a new appointment time", "clients ask for a new appointment time"), action: go("/app/appointments?view=requests", "Answer") }] : []),
         ...(d.unclear ? [{ key: "unclear", text: one(d.unclear, "email may not have been sent", "emails may not have been sent"), action: go("/app/emails?status=unknown", "Check") }] : []),

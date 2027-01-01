@@ -56,7 +56,7 @@ class Business(Base):
     daily_limit: Mapped[int | None]  # set by the admin; empty means automatic, see pace.py
     created_at: Mapped[datetime] = now_col()
     __table_args__ = (
-        CheckConstraint("status in ('active','suspended')"),
+        CheckConstraint("status in ('active','suspended','deleted')"),
         CheckConstraint("gstin = '' OR state_code = left(gstin, 2)", name="businesses_gstin_state"),
         CheckConstraint("default_tax = 'tax' OR (default_tax = 'gst' AND gstin <> '' AND currency = 'INR')",
                         name="businesses_default_tax"),
@@ -145,6 +145,7 @@ class Payment(Base):
     reference: Mapped[str]
     note: Mapped[str] = mapped_column(default="")
     created_at: Mapped[datetime] = now_col()
+    undone_at: Mapped[datetime | None]  # the only part that can change, and only once
     __table_args__ = (CheckConstraint("kind in ('plan','extra','smtp_setup')"), CheckConstraint("amount >= 0"))
 
 
