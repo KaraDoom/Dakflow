@@ -1,6 +1,6 @@
 // Proposals in a real browser, with a client on a phone. Run it after phase2.mjs, which sets up the customer and the booking page.
 import { readFileSync } from "node:fs";
-import { BASE, PASSWORD, check, mail, shot, start } from "./lib.mjs";
+import { BASE, PASSWORD, check, mail, pickDay, shot, start } from "./lib.mjs";
 
 const { owner } = JSON.parse(readFileSync("/tmp/clivoy-e2e.json", "utf8")), { browser, open, problems } = await start();
 const id = Date.now().toString(36), client = `offer-${id}@example.org`, phoneSize = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
@@ -28,8 +28,10 @@ const robots = (await phone.goto(link(sent))).headers()["x-robots-tag"]; check(r
 await heading(phone, "Lunch for your office"); await shot(phone, "proposal-phone"); await phone.screenshot({ path: "/tmp/proposal-phone-top.png" });
 const [file] = await Promise.all([phone.waitForEvent("download"), phone.getByRole("link", { name: "Download PDF" }).click()]); check(readFileSync(await file.path()).subarray(0, 5).toString() === "%PDF-", "the client downloads the PDF");
 await phone.getByRole("link", { name: "Answer" }).click(); await phone.getByRole("link", { name: "Book a call" }).click(); await phone.getByText("About the proposal “Lunch for your office”").waitFor();
-check(await field(phone, "Your name").count() === 0 || await field(phone, "Your name").inputValue() === "Ravi Traders", "the booking page knows the proposal");
-await phone.locator(".day:not([disabled])").nth(3).click(); await phone.locator(".slots").last().locator("label").first().click(); await field(phone, "Your email").fill(client); await shot(phone, "proposal-book-phone"); await press(phone, "Book this time"); await heading(phone, "You are booked");
+const kind = phone.getByRole("link", { name: "Menu tasting" }); if (await kind.count()) await kind.click();
+await pickDay(phone, 3); await phone.locator(".month__times .slot").first().click(); await phone.getByRole("button", { name: /^Continue with/ }).click();
+check(await field(phone, "Your name").inputValue() === "Ravi Traders", "the booking page knows the proposal");
+await field(phone, "Your email").fill(client); await shot(phone, "proposal-book-phone"); await press(phone, "Book this time"); await heading(phone, "You are booked");
 await phone.goto(link(sent)); await press(phone, "Accept"); await press(phone, "Accept proposal"); await phone.getByText("Type your name to accept.").waitFor(); await field(phone, "Your full name").fill("Ravi Visitor-Words"); await press(phone, "Accept proposal"); await phone.getByText("Tick the box").waitFor();
 await phone.getByRole("checkbox").check(); await shot(phone, "proposal-accept-phone"); await press(phone, "Accept proposal"); await heading(phone, "Thank you, your answer is saved"); await phone.getByRole("link", { name: "Book a call" }).waitFor(); await shot(phone, "proposal-accepted-phone");
 const told = await mail(owner, "Proposal accepted"); check(/INV-/.test(told.Text) && !/Visitor-Words/.test(told.Text + told.HTML), "the business is emailed, without what the client typed");
