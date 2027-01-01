@@ -37,12 +37,18 @@ export function AccountField({ from: a, error, emails = 1 }: { from: Accounts; e
       : x && x.today_left < emails && <Note kind="warn"><span>{x.today_left ? `Only ${count(x.today_left)} of these ${count(emails)} emails can go out today.` : "Today’s limit for this address is used."} {x.today_left ? "The rest will go out from tomorrow." : emails === 1 ? "This email will go out tomorrow." : "These emails will go out from tomorrow."}</span></Note>}</>;
 }
 
+/** With `html`, the text pastes as a link in apps that can show one. */
+export function Copy({ text, html, label = "Copy link" }: { text: string; html?: string; label?: string }) {
+  const [copied, setCopied] = useState(""), plain = () => navigator.clipboard.writeText(text);
+  const copy = () => html && typeof ClipboardItem !== "undefined" ? navigator.clipboard.write([new ClipboardItem({ "text/plain": new Blob([text], { type: "text/plain" }), "text/html": new Blob([html], { type: "text/html" }) })]).catch(plain) : plain();
+  return <Button onClick={() => copy().then(() => setCopied(text), () => {})}>{copied === text ? "Copied" : label}</Button>;
+}
+
 /** Plain share links. Clivoy does not send WhatsApp or Telegram messages itself. */
 export function Share({ url, text }: { url: string; text: string }) {
-  const [copied, setCopied] = useState(false);
   return <div className="row">
     <a className="btn" href={`https://wa.me/?text=${encodeURIComponent(`${text}: ${url}`)}`} target="_blank" rel="noreferrer">WhatsApp</a>
     <a className="btn" href={`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer">Telegram</a>
-    <Button onClick={async () => { await navigator.clipboard.writeText(url).then(() => setCopied(true), () => {}); }}>{copied ? "Copied" : "Copy link"}</Button>
+    <Copy text={url} />
   </div>;
 }

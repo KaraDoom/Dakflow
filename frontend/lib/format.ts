@@ -60,3 +60,14 @@ export const dayIn = (v: string | Date, tz = zone) => new Intl.DateTimeFormat("e
 export const clockIn = (v: string | Date, tz = zone) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: tz }).format(new Date(v));
 export const addDays = (day: string, n: number) => new Date(Date.parse(day + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
 export const length = (minutes: number) => minutes < 60 ? `${minutes} minutes` : `${Math.floor(minutes / 60)} ${minutes < 120 ? "hour" : "hours"}${minutes % 60 ? ` ${minutes % 60} minutes` : ""}`;
+
+/** 15 minutes, 2 hours, 1 day. */
+export const span = (minutes: number) => { const [n, unit] = minutes >= 1440 && minutes % 1440 === 0 ? [minutes / 1440, "day"] : minutes >= 60 && minutes % 60 === 0 ? [minutes / 60, "hour"] : [minutes, "minute"]; return `${n} ${unit}${n === 1 ? "" : "s"}`; };
+export const myZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || HOME; } catch { return HOME; } };
+export const monthName = (month: string) => new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${month}-15T00:00:00Z`));
+export const addMonths = (month: string, n: number) => { const d = new Date(`${month}-15T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
+/** The days of a month in whole weeks that start on Monday. Days outside the month are empty. */
+export const weeks = (month: string) => {
+  const first = new Date(`${month}-01T00:00:00Z`), before = (first.getUTCDay() + 6) % 7, days = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  return Array.from({ length: Math.ceil((before + days) / 7) * 7 }, (_, n) => n < before || n >= before + days ? "" : `${month}-${String(n - before + 1).padStart(2, "0")}`);
+};

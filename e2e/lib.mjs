@@ -52,3 +52,11 @@ export async function shot(page, name) {
   await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
 }
 export const check = (ok, what) => { if (!ok) throw new Error(`Failed: ${what}`); console.log(`ok  ${what}`); };
+
+/** Choose the nth open day in the month calendar. Near the end of a month it goes to the next one. */
+export async function pickDay(page, n) {
+  const open = page.locator(".date:not([disabled])");
+  await open.first().waitFor();
+  if (await open.count() <= n) { await page.getByLabel("Month after").click(); await open.nth(n).waitFor(); }
+  await open.nth(n).click();
+}

@@ -6,5 +6,5 @@ import { useApi } from "@/lib/api";
 
 export default function EditInvitation() {
   const { id } = useParams<{ id: string }>(), from = useApi(`/invitations/${id}`);
-  return <><Head title="Edit invitation" sub="The link stays the same. Guests see the new details at once, but are not emailed." back={[`/app/invitations/${id}`, "Back to invitation"]} /><Load from={from}>{(d) => <InvitationForm start={d} />}</Load></>;
+  return <><Head title="Edit invitation" sub="The link stays the same. You can email your guests about the change after you save." back={[`/app/invitations/${id}`, "Back to invitation"]} /><Load from={from}>{(d) => <InvitationForm start={d} />}</Load></>;
 }

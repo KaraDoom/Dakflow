@@ -19,7 +19,7 @@ from ..render import qr_data_uri, upi_link
 from ..scheduling import CalendarIn, Client, DayHours, Guest, Kind, PageIn, ServiceIn, Way
 from ..services import live
 from ..tasks import send_account, system_email
-from ..timeutil import moment_of, now, read_zone, today
+from ..timeutil import moment_of, now, read_zone, today, zones
 from .business import CsvIn, Key, _proposal_of, csv_file, like, picture, send_row
 from .common import BusinessId, TenantDb, client_ip, find, page, rate_limit, start_task
 
@@ -497,7 +497,8 @@ def booking_page(token: str, request: Request, proposal: str = "", type: str = "
         return {"business": _business(biz), "timezone": c.timezone, "open": _is_open(c, biz), "slug": c.slug,
                 "title": c.title, "intro": c.intro, "color": c.color, "has_photo": _has_photo(s, c), "has_logo": _has_logo(s, biz),
                 "proposal": {"title": about.title, "client_name": about.client_name} if about else None,
-                "captcha_key": live().turnstile_site_key, "services": [_shown_service(x, biz.currency) for x in services]}
+                "listed": s.scalar(select(func.count()).select_from(Service).where(Service.business_id == biz.id, Service.active, Service.listed)),
+                "zones": zones()[0], "captcha_key": live().turnstile_site_key, "services": [_shown_service(x, biz.currency) for x in services]}
 
 
 @router.get("/public/booking/{token}/photo")
@@ -619,7 +620,7 @@ def appointment_page(token: str, request: Request):
         upi = upi_link(biz.upi_id, biz.name, a.price, a.service_name) if a.price and a.currency == "INR" and biz.upi_id else ""
         pay = {"upi": upi, "qr": qr_data_uri(upi), "link": biz.payment_link} if a.price and x.show_payment and (upi or biz.payment_link) else None
         return {"business": _business(biz), "timezone": c.timezone, "zone": a.client_zone, "service": a.service_name, "starts_at": a.starts_at,
-                "ends_at": a.ends_at, "status": a.status, "requested_start": a.requested_start, "past": a.starts_at <= now(), "way": a.way,
+                "ends_at": a.ends_at, "status": a.status, "requested_start": a.requested_start, "past": a.starts_at <= now(), "ended": a.ends_at <= now(), "way": a.way,
                 "price": a.price, "currency": a.currency, "pay": pay if a.status in ("booked", "confirmed") else None,
                 "can_change": scheduling.can_change(a, x), "moves": x.client_moves, "days_ahead": x.days_ahead or limits()["booking_days_ahead"],
                 "message": a.message if a.status == "cancelled" else ""}
