@@ -1,5 +1,5 @@
 "use client";
-import Link from "@/components/link";
+import Link from "next/link";
 import { useState } from "react";
 import { Captcha } from "@/components/captcha";
 import { TimePicker } from "@/components/times";

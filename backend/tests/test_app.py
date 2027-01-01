@@ -1,14 +1,16 @@
+import json
 import re
 import smtplib
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from email import message_from_bytes, policy
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import select, text
 
-from app import net, sender
+from app import cli, net, sender
 from app.config import Settings, settings
 from app.db import system_session
 from app.errors import Problem
@@ -277,6 +279,24 @@ def test_text_in_an_invoice_cannot_become_html_or_headers(tenant, smtp):
     sender.run_account(tenant.account)
     mail = message_from_bytes(smtp.messages[0][1], policy=policy.default)
     assert mail["Bcc"] is None and "<script>" not in mail.get_body(("html",)).get_content()
+
+
+def test_the_website_has_the_same_plans_as_the_app():
+    folder = Path(__file__).parent.parent
+    copy = folder.parent / "frontend" / "plans.json"
+    assert json.loads(copy.read_text()) == json.loads((folder / "settings" / "plans.json").read_text())
+
+
+def test_the_server_can_test_its_own_email(monkeypatch, capsys):
+    sent = []
+    monkeypatch.setattr(cli, "deliver", lambda to, *_: sent.append(to))
+    assert cli.main(["test-email", "me@example.com"]) == 0 and sent == ["me@example.com"]
+
+    def refuse(*_):
+        raise smtplib.SMTPAuthenticationError(535, b"Wrong password")
+    monkeypatch.setattr(cli, "deliver", refuse)
+    assert cli.main(["test-email", "me@example.com"]) == 1
+    assert "Wrong password" in capsys.readouterr().out
 
 
 def test_admin_changes_the_company_details(admin, tenant):

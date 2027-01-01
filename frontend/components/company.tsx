@@ -1,4 +1,4 @@
-import Link from "@/components/link";
+import Link from "next/link";
 import type { Company } from "@/lib/company";
 
 export const Updated = ({ on }: { on: string }) => <p className="small muted">Last updated {new Intl.DateTimeFormat("en-IN", { dateStyle: "long", timeZone: "UTC" }).format(new Date(on))}</p>;

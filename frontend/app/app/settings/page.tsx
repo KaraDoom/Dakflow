@@ -2,7 +2,6 @@
 import { useEffect, useState } from "react";
 import { Button, ErrorNote, Field, Head, Load, Note } from "@/components/ui";
 import { api, useAction, useApi } from "@/lib/api";
-import { DEMO, fileUrl } from "@/lib/files";
 import { STATE_LIST, STATES } from "@/lib/tax";
 
 export default function Settings() {
@@ -48,7 +47,7 @@ function Form({ start, reload }: { start: any; reload: () => void }) {
       <div><Button main type="submit" busy={save.busy}>Save settings</Button></div>
     </form>
     <section className="section"><h2>Logo</h2>
-      {start.has_logo && <img className="sheet__logo" src={DEMO ? fileUrl("/settings/logo") : `/api/settings/logo?${stamp}`} alt="Your logo" />}
+      {start.has_logo && <img className="sheet__logo" src={`/api/settings/logo?${stamp}`} alt="Your logo" />}
       <div className="form"><Field label={start.has_logo ? "Replace logo" : "Add logo"} help="PNG, JPG or WebP, smaller than 2 MB."><input type="file" accept="image/png,image/jpeg,image/webp" disabled={logo.busy} onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} /></Field>
         <ErrorNote error={logo.error} />
         {start.has_logo && <div><Button busy={logo.busy} onClick={() => logo.run(async () => { await api("DELETE", "/settings/logo"); reload(); })}>Remove logo</Button></div>}</div></section>

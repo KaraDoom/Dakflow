@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import Link from "@/components/link";
+import Link from "next/link";
 import { Button, Confirm, ErrorNote, Field, Head, Load, Note } from "@/components/ui";
 import { api, useAction, useApi } from "@/lib/api";
 import { type Company, fileCompany } from "@/lib/company";

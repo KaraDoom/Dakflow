@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "@/components/link";
+import Link from "next/link";
 import { phoneLink } from "@/lib/company";
 import { currentCompany } from "@/lib/current-company";
 

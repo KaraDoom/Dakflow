@@ -1,10 +1,10 @@
 "use client";
-import Link from "@/components/link";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ProposalPages, ProposalSheet, ProposalSummary } from "@/components/proposal";
 import { Button, ErrorNote, Field, Note } from "@/components/ui";
 import { api, ApiError, useAction } from "@/lib/api";
-import { DEMO, fileUrl } from "@/lib/files";
+import { fileUrl } from "@/lib/files";
 import { date, dayIn, money } from "@/lib/format";
 
 /** The client's page: read, then accept, book a call or decline. Opening it changes nothing. */
@@ -28,7 +28,7 @@ export function ProposalView({ token, start }: { token: string; start: any }) {
     <div className="stack">
       <div className="row row--between noprint">
         <p className="muted">{d.state === "sent" ? `Open until ${date(p.expires_on)}` : d.state === "expired" ? "Expired" : `${d.state === "accepted" ? "Accepted" : "Declined"} on ${day}`}</p>
-        {DEMO && d.source === "form" ? <button type="button" className="btn" onClick={() => print()}>Print or save as PDF</button> : <a className="btn" href={fileUrl(`/public/proposals/${token}/pdf`)} download>Download PDF</a>}</div>
+        <a className="btn" href={fileUrl(`/public/proposals/${token}/pdf`)} download>Download PDF</a></div>
       {d.source === "pdf" ? <><ProposalSummary main p={p} /><ProposalPages title={p.title} pages={d.pages} src={(n) => fileUrl(`/public/proposals/${token}/pages/${n}`)} /></> : <ProposalSheet main p={p} />}
       {d.can_answer && <div className="reply noprint"><span>{total}</span><a className="btn btn--main" href="#answer">Answer</a></div>}
     </div>

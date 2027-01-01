@@ -1,4 +1,4 @@
-import Link from "@/components/link";
+import Link from "next/link";
 import { Logo } from "@/components/logo";
 import { phoneLink } from "@/lib/company";
 import { currentCompany } from "@/lib/current-company";

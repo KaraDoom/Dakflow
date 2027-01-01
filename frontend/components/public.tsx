@@ -1,4 +1,4 @@
-import Link from "@/components/link";
+import Link from "next/link";
 import { Mark } from "@/components/logo";
 
 /** The frame around pages that a customer's clients and guests see. */

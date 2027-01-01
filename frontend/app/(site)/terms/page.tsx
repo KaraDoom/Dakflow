@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Updated, WriteToUs } from "@/components/company";
-import Link from "@/components/link";
+import Link from "next/link";
 import { owner as ownerOf } from "@/lib/company";
 import { currentCompany } from "@/lib/current-company";
 

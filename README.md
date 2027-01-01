@@ -1,24 +1,25 @@
 # Clivoy
 
 Clivoy lets small businesses send proposals, invoices, appointments and invitations from their own email accounts.
-There are three ways to run it. Go in this order.
+There are three ways to run it. All of them use the same code, and none of them has made-up customers.
 
-| | What you see | Needs login | Sends email |
+| | What it is | Accounts | Sends email |
 |---|---|---|---|
-| 1. Sample on Vercel or Netlify | Every screen, with made-up data | No | Never |
-| 2. Test copy on your computer | The whole real app | Yes | Only to a test inbox that nobody else sees |
-| 3. Your VPS | The live app | Yes | Yes |
+| 1. Website on Vercel | The public pages: home, prices, contact and policies | Not open | Never |
+| 2. Test copy on your computer | The whole app | Yes | Only to a test inbox that nobody else sees |
+| 3. Your server | The live app, with the public pages too | Yes | Yes |
 
-## 1. Sample on Vercel or Netlify
+## 1. Website on Vercel
 
 **Vercel:** choose **Add New**, then **Project**, and import this repository. Set **Root Directory** to `frontend` and press **Deploy**.
-There are no settings to add. If you added `API_URL` or `NEXT_PUBLIC_DEMO=0` there, remove it, because it turns the sample off.
 
-**Netlify:** choose **Add new project**, then **Import an existing project**, and pick this repository. Change nothing and press **Deploy**.
+Vercel cannot run the app, because it needs a database and a program that sends emails all day. So **Sign in**, **Apply** and every client link
+say that accounts are not open yet.
 
-A black bar on every page links to the customer app, the admin panel and the client pages. What you add or change is kept in your own
-browser, so a link that you make in the sample does not work on another phone or computer. **Start again** in the bar brings the first
-data back. Vercel and Netlify cannot run the real app here, because it needs a database and a program that sends emails all day.
+**When your server runs (part 3),** open the project on Vercel, then **Settings**, then **Environment Variables**. Add `APP_URL` with your
+address, such as `https://clivoy.com`, and press **Redeploy**. The Vercel address then sends every visitor to your server. You do not need Vercel after that.
+
+The prices here come from `frontend/plans.json`. It must be the same as `backend/settings/plans.json`, and a test checks that.
 
 ## 2. Test copy on your computer
 
@@ -46,42 +47,57 @@ Try this:
 
 Stop it with Ctrl+C. To erase the test data: `docker compose -f compose.try.yml down -v`.
 
-## 3. Your VPS
+## 3. Your server
 
-You need:
+This is for a VPS with **Ubuntu 24.04**, full root access and 2 GB of free memory or more. Shared hosting with cPanel cannot run it.
 
-- A VPS with Ubuntu, 2 GB of memory or more, and [Docker](https://docs.docker.com/engine/install/ubuntu/).
-- **A host that allows outgoing email on ports 465 and 587.** Some hosts block them. Ask before you pay.
-- A domain that points to the server (an A record).
-- An email account for Clivoy's own messages, such as password links.
-- **A check inbox:** a new Gmail address that you use for nothing else. See below.
-- For public booking: two free [Cloudflare Turnstile](https://dash.cloudflare.com) keys.
+**Other websites can run on the same server, with the same IP address.** Each domain points to that address, and the web server in front
+(Nginx or Apache) looks at the domain and picks the right site. Clivoy stays in its own folder, containers and database, and uses its own port
+inside the server. The set-up does not change your other sites. Make a snapshot or backup of the server before you start, to be safe.
 
-Steps:
+**Have these ready:**
+
+- Your server's IP address and root password. They are in the email from your server company.
+- Your domain.
+- An email account for Clivoy's own messages, such as password links, and its server name. Gmail is `smtp.gmail.com`, with an
+  [app password](https://myaccount.google.com/apppasswords). Namecheap Private Email is `mail.privateemail.com`.
+- You can add these later: the check inbox (see below), and two free [Cloudflare Turnstile](https://dash.cloudflare.com) keys.
+  Until the keys are there, public booking pages stay closed.
+
+**Step 1. Point the domain to the server.** Where you manage the domain, open its DNS settings. Add an **A record**: host `@`, value your
+server's IP address. Delete other A records or redirects for `@`, but leave the MX and TXT records, because your email needs them.
+
+**Step 2. Sign in to the server.** Open Terminal on a Mac, or PowerShell on Windows. Use your own IP address, then type the password. Nothing shows while you type it.
 
 ```
-git clone https://github.com/KaraDoom/Dakflow.git clivoy && cd clivoy
-cp .env.example .env
-nano .env                          # fill it in; each line is explained there
-docker compose up -d --build
-docker compose exec api python -m app.cli create-admin you@yourdomain.com
+ssh root@203.0.113.10
 ```
 
-Open the link in the email within 48 hours, set your password, and turn on two-step verification.
+**Step 3. Install Clivoy.** Copy and paste these lines one at a time. The last one asks you some questions, then works for about 10 minutes.
+
+```
+apt-get update && apt-get install -y git
+git clone https://github.com/KaraDoom/Dakflow.git /opt/clivoy
+cd /opt/clivoy
+bash setup.sh
+```
+
+It checks that email can leave the server, installs Docker, makes all the secret keys, starts Clivoy, and sends you a test email.
+If it says that port 465 or 587 is **BLOCKED**, ask your server company to open outgoing ports 465 and 587.
+If something goes wrong, run `bash setup.sh` again. It keeps your settings and your data.
+
+**Step 4. Add the domain to your web server.** If other websites run here, or will run here, the script ends with about five lines to copy and
+paste. They add one new file for Clivoy to Nginx or Apache, and get a free HTTPS certificate. Wait until the domain points to the server first.
+If Clivoy is the only website, skip this step, because it does this itself.
+
+**Step 5. Open the link in the email** within 48 hours, set your password, and turn on two-step verification with an authenticator app on your phone.
+
+**To change a setting later:** `cd /opt/clivoy`, then `nano .env`, save, and run `docker compose up -d`. Each line is explained in the file.
 
 **Copy `ENCRYPTION_KEYS` from `.env` to a safe place outside the server.** Without it, nobody can read your customers' saved email passwords again.
 
-**If the server already runs Nginx or another website:** leave `COMPOSE_PROFILES` empty in `.env`. Clivoy then listens only on
-`127.0.0.1:3000`. Point your web server there. It must replace this header, or visitors can avoid the rate limits:
-
-```
-location / {
-    proxy_pass http://127.0.0.1:3000;
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-For $remote_addr;
-    client_max_body_size 4m;
-}
-```
+**Another web server than Nginx or Apache:** send your Clivoy domain to `http://127.0.0.1:3000`, or the port in `WEB_PORT` in `.env`. It must
+replace the `X-Forwarded-For` header with the visitor's address, or visitors can avoid the rate limits.
 
 ### The check inbox
 
@@ -112,7 +128,7 @@ Make a backup every day and keep it on another machine. `docker compose down -v`
 - Read the terms, privacy and refund pages. Ask a lawyer to check them, because the law differs by country.
 - The privacy policy says that people can ask you to delete their details. The app has no button for that yet, so it must be done in the database.
 - Send yourself one real invoice through a real email account, and open it in Gmail.
-- Prices are in US dollars. Prices and limits are in `backend/settings/plans.json`. After a change, run the update command again.
+- Prices are in US dollars. Prices and limits are in `backend/settings/plans.json`, with a copy in `frontend/plans.json`. Change both, then run the update command again.
 
 ### Your company details
 
@@ -179,7 +195,7 @@ cd backend && python -m venv .venv && . .venv/bin/activate && pip install -r req
 Browser tests need Playwright and a fresh test copy (part 2, with the admin's password link still unused):
 
 ```
-SMTP_HOST=mailpit node e2e/phase1.mjs && SMTP_HOST=mailpit node e2e/phase2.mjs && node e2e/proposals.mjs && node e2e/tax.mjs
+SMTP_HOST=mailpit node e2e/phase1.mjs && SMTP_HOST=mailpit node e2e/phase2.mjs && node e2e/proposals.mjs && node e2e/tax.mjs && node e2e/screens.mjs
 ```
 
-`e2e/sample.mjs` checks the sample: `cd frontend && VERCEL=1 npm run build && VERCEL=1 npx next start -p 3100`, then `node e2e/sample.mjs`.
+`e2e/website.mjs` checks the website without the app: `cd frontend && VERCEL=1 npm run build && VERCEL=1 npx next start -p 3100`, then `node e2e/website.mjs`.

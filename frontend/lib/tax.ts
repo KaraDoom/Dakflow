@@ -1,5 +1,5 @@
 // The same tax calculation as the server (backend/app/tax.py), in whole paise. The form uses it to show the
-// result while the person types, and the sample uses it in place of the server. What the server saves counts.
+// result while the person types. What the server saves counts.
 import { fromPaise, lineTotal } from "./format";
 
 export const STATES: Record<string, string> = {

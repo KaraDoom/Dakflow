@@ -1,6 +1,8 @@
 """python -m app.cli create-admin you@example.com
+python -m app.cli test-email you@example.com
 python -m app.cli reset-two-step"""
 import sys
+from smtplib import SMTPException
 
 from sqlalchemy import delete, select
 
@@ -8,9 +10,18 @@ from . import activity
 from .api.auth import send_password_link
 from .db import system_session
 from .models import Admin, LoginSession
+from .sysmail import deliver
 
 
 def main(args: list[str]) -> int:
+    if args[:1] == ["test-email"] and len(args) == 2:
+        try:
+            deliver(args[1], "Clivoy can send email", "This is a test from your Clivoy server. You do not need to do anything.\n")
+        except (OSError, SMTPException) as e:
+            print(f"The email could not be sent: {e}")
+            return 1
+        print(f"A test email was sent to {args[1]}.")
+        return 0
     with system_session() as s:
         admin = s.scalar(select(Admin))
         if args[:1] == ["create-admin"] and len(args) == 2:

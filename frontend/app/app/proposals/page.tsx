@@ -1,5 +1,5 @@
 "use client";
-import Link from "@/components/link";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ProposalStatus } from "@/components/proposal";
 import { Button, Empty, Field, Head, Load, Pager, Table, useQuery } from "@/components/ui";
