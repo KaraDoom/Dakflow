@@ -4,14 +4,14 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, or_, select
 
 from .. import activity, invoicing, ledger, pace, sender
 from ..config import plan, plans, settings
 from ..errors import Problem
 from ..invoicing import Email
-from ..models import (AbuseReport, Activity, Application, Batch, Business, Control, Payment, Send,
+from ..models import (AbuseReport, Activity, Application, Batch, Business, CompanyDetails, Control, Payment, Send,
                       SmtpAccount, Subscription, User)
 from ..sender import sent_today
 from ..timeutil import day_start, now, today
@@ -51,6 +51,40 @@ def stop_all(data: Switch, s: AdminDb):
     activity.record(s, "admin", "All sending stopped" if data.on else "Sending allowed again")
     s.commit()
     return {"stop_all": data.on}
+
+
+# --- Company details ----------------------------------------------------------------------
+
+class CompanyIn(BaseModel):
+    """Only what differs from frontend/company.json. A detail that is left out follows the file again."""
+    legal_name: str | None = Field(default=None, min_length=1, max_length=200)
+    email: Email | None = None
+    phone: str | None = Field(default=None, max_length=30, pattern=r"^$|^\+?[\d\s()./-]{6,}$")
+    address: str | None = Field(default=None, max_length=500)
+    law: str | None = Field(default=None, max_length=100)
+    courts: str | None = Field(default=None, max_length=100)
+    refund_days: str | None = Field(default=None, pattern=r"^$|^[1-9]\d{0,2}$")
+    deletion_days: str | None = Field(default=None, pattern=r"^$|^[1-9]\d{0,2}$")
+    policies_updated: date | None = None
+
+    @field_validator("legal_name", "phone", "address", "law", "courts", "refund_days", "deletion_days", mode="before")
+    @classmethod
+    def trim(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+
+@router.get("/company")
+def company(s: AdminDb):
+    saved = s.get(CompanyDetails, 1)
+    return {"details": saved.details if saved else {}}
+
+
+@router.put("/company")
+def save_company(data: CompanyIn, s: AdminDb):
+    s.merge(CompanyDetails(id=1, details=data.model_dump(mode="json", exclude_none=True)))
+    activity.record(s, "admin", "Company details changed")
+    s.commit()
+    return company(s)
 
 
 # --- Applications -------------------------------------------------------------------------

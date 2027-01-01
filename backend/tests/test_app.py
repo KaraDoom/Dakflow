@@ -297,3 +297,26 @@ def test_the_server_can_test_its_own_email(monkeypatch, capsys):
     monkeypatch.setattr(cli, "deliver", refuse)
     assert cli.main(["test-email", "me@example.com"]) == 1
     assert "Wrong password" in capsys.readouterr().out
+
+
+def test_admin_changes_the_company_details(admin, tenant):
+    details = {"legal_name": " New Name ", "email": "Hello@Example.org", "phone": "", "address": "1 Road\nTown",
+               "refund_days": "7", "policies_updated": "2027-02-01"}
+    assert admin.put("/api/admin/company", json=details).status_code == 200
+    saved = {**details, "legal_name": "New Name", "email": "hello@example.org"}
+    assert admin.get("/api/admin/company").json()["details"] == saved
+    visitor = Client()
+    assert visitor.get("/api/public/site").json()["company"] == saved
+    # What is left out follows the file again.
+    admin.put("/api/admin/company", json={"phone": "+91 98765 43210"})
+    assert visitor.get("/api/public/site").json()["company"] == {"phone": "+91 98765 43210"}
+    for wrong in ({"email": "no"}, {"legal_name": " "}, {"phone": "call me"}, {"refund_days": "0"}, {"policies_updated": "soon"}):
+        r = admin.put("/api/admin/company", json=wrong)
+        assert r.status_code == 422 and r.json()["field"] == next(iter(wrong))
+
+
+def test_only_the_admin_changes_the_company_details(tenant):
+    visitor = Client()
+    assert visitor.put("/api/admin/company", json={"legal_name": "Mine"}).status_code == 401
+    assert tenant.http.put("/api/admin/company", json={"legal_name": "Mine"}).status_code == 401
+    assert visitor.get("/api/public/site").json()["company"] == {}
