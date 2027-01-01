@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
-import { EmailResult } from "@/components/emails";
+import { EmailResult, Unblock } from "@/components/emails";
 import { SendPanel } from "@/components/invoices";
 import { Share } from "@/components/send";
 import { InvoiceSheet } from "@/components/sheet";
@@ -32,7 +32,7 @@ export default function Invoice() {
         <div className="stack">
           <h2>Email</h2>
           <p><Status of={d.status} /></p>
-          {d.blocked ? <Note kind="warn"><span>{d.blocked === "opt_out" ? "This client opted out of your emails" : "This email address bounced before"}, so Clivoy cannot email them. Download the PDF and share it another way.</span></Note>
+          {d.blocked ? <Note kind="warn"><span>{d.blocked === "opt_out" ? "This client opted out of your emails" : "This email address bounced before"}, so Clivoy cannot email them. Download the PDF and share it another way.</span>{d.blocked !== "opt_out" && !d.sends.some((x: any) => x.blocked) && <Unblock email={d.client_email} onDone={from.reload} />}</Note>
             : d.check_tax ? <><Note kind="warn"><span>This invoice comes from an uploaded proposal, so Clivoy does not know its tax. Add the tax with Edit if you charge it.</span></Note>
               <label className="check"><input type="checkbox" disabled={act.busy} checked={false} onChange={() => act.run(async () => { await api("POST", `/invoices/${id}/tax-checked`); await from.reload(); })} /><span>I have checked the tax.</span></label></>
             : !d.taken_down && !open && (d.status === "sent" && !again ? <Button onClick={() => setAgain(true)}>Send again</Button>

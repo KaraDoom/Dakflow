@@ -421,9 +421,9 @@ class Send(Base):
         Index("sends_one_reminder", "appointment_id", unique=True,
               postgresql_where=text("kind = 'reminder' and status <> 'cancelled'")),
         Index("sends_one_invitation", "invitation_id", "to_email", unique=True,
-              postgresql_where=text("status in ('queued','sending','unknown','accepted')")),
+              postgresql_where=text("status in ('queued','sending','unknown','accepted') and bounced_at is null")),
         Index("sends_one_mailing", "mailing_id", "to_email", unique=True,
-              postgresql_where=text("status in ('queued','sending','unknown','accepted')")),
+              postgresql_where=text("status in ('queued','sending','unknown','accepted') and bounced_at is null")),
         # An invoice cannot be queued twice at once, even from two browser tabs.
         Index("sends_one_open", "invoice_id", unique=True,
               postgresql_where=text("status in ('queued','sending','unknown')")),

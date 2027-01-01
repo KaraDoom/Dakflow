@@ -183,7 +183,7 @@ After a change in the file, run the update command again, or push to GitHub if t
 - GST rates are in `backend/settings/plans.json` under `gst_rates`. Ask an accountant to check them.
 - Not included: government e-invoicing (IRN), credit notes, bills of supply, exports, and currencies without exactly two decimals, such as the yen.
 - Each business has one currency, set in Settings. The UPI button and code appear on rupee invoices only.
-- Customers connect with a server name and password (SMTP) on port 465, 587 or 2525. Gmail needs an app password. Microsoft 365 is not promised.
+- Customers choose their email provider or sending service, or enter any other server by hand (SMTP, port 465, 587 or 2525). Gmail needs an app password. Microsoft 365 is not promised.
 - "Accepted by server" does not mean delivered. If a result is unclear, Clivoy asks the customer and does not send again.
 - An address sends one email every 5 to 20 seconds, so 50 emails take about 10 minutes. Appointment reminders go first, then other appointment emails. Bulk emails go last.
 - **Bulk sending** sends one email to up to 500 people at a time. Each person gets their own email with a link to stop more of them, and it counts in the plan and the daily limit. You can turn it off for a customer in the admin panel.
@@ -215,5 +215,7 @@ Browser tests need Playwright and a fresh test copy (part 2, with the admin's pa
 ```
 SMTP_HOST=mailpit node e2e/phase1.mjs && SMTP_HOST=mailpit node e2e/phase2.mjs && node e2e/proposals.mjs && node e2e/tax.mjs && SMTP_HOST=mailpit node e2e/timezones.mjs && SMTP_HOST=mailpit node e2e/admin.mjs && SMTP_HOST=mailpit node e2e/bulk.mjs && node e2e/screens.mjs
 ```
+
+`e2e/mailaccounts.mjs` checks the email account form and a bounced address. It needs the backend’s Python packages and settings in the same shell. Run it after `phase2.mjs`.
 
 `e2e/website.mjs` checks the website without the app: `cd frontend && VERCEL=1 npm run build && VERCEL=1 npx next start -p 3100`, then `node e2e/website.mjs`.

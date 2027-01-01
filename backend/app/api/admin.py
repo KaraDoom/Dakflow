@@ -141,7 +141,7 @@ def write_email(data: Letter, s: AdminDb, admin_id: AdminId):
     try:
         services.send_own(data.to, data.subject, data.message + "\n")
     except (OSError, SMTPException) as e:
-        raise Problem(f"The email was not sent. {sysmail.explain(e)}", 502)
+        raise Problem(f"The email was not sent. {sysmail.explain(e, services.live().system_smtp_host)}", 502)
     activity.record(s, "admin", "Email sent", f"{data.to}: {data.subject}", s.scalar(select(User.business_id).where(User.email == data.to)))
     s.commit()
     return {"ok": True}

@@ -1,0 +1,73 @@
+"""What leaves must be accepted by a mail server that follows the rules to the letter."""
+import re
+from datetime import datetime, timedelta
+from email import message_from_bytes, policy
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import update
+
+from app.bounces import Bounce, apply
+from app.db import system_session
+from app.models import Business
+from app.sender import run_account
+from conftest import Tenant
+
+
+def _check(raw: bytes):
+    raw.decode("ascii")  # nothing else may be sent without 8BITMIME
+    assert b"\n" not in raw.replace(b"\r\n", b"") and max(map(len, raw.split(b"\r\n"))) <= 998
+    link = re.search(rb"^List-Unsubscribe: (.*)\r\n", raw, re.M)
+    if link:
+        assert re.fullmatch(rb"<https?://[^<>\s]+>", link[1])
+    m = message_from_bytes(raw, policy=policy.default)
+    assert not [d for p in m.walk() for d in p.defects]
+    return m
+
+
+def test_all_emails_with_accents_are_plain_ascii(tenant, smtp):
+    with system_session() as s:
+        s.execute(update(Business).where(Business.id == tenant.id).values(name="Café Zoë", address="Straße 1"))
+        s.commit()
+    start = (datetime.now(ZoneInfo("UTC")) + timedelta(days=4)).replace(microsecond=0).isoformat()
+    service = tenant.http.post("/api/services", json={"name": "Dégustation à la carte, avec un nom très long pour voir", "minutes": 30}).json()["id"]
+    r = tenant.http.post("/api/appointments", json={"key": uuid4().hex, "service_id": service, "start": start, "smtp_account_id": str(tenant.account),
+                                                    "client_name": "Ravi", "client_email": "c@example.org"})
+    assert r.status_code == 200, r.text
+    tenant.send(tenant.invoice(to="ravi@example.org"))
+    r = tenant.http.post("/api/mailings", json={"key": uuid4().hex, "smtp_account_id": str(tenant.account), "subject": "Fermé lundi, à bientôt " * 4,
+                                                "message": "À mardi. " + "é" * 1500, "emails": "y@example.org"})
+    assert r.status_code == 200, r.text
+    run_account(tenant.account)
+    seen = [_check(x[1]) for x in smtp.messages]
+    assert len(seen) == 3
+    assert ("Fermé lundi, à bientôt " * 4).strip() in [m["Subject"] for m in seen]
+    ics = [p.get_content() for m in seen for p in m.walk() if p.get_content_type() == "text/calendar"]
+    assert "Dégustation" in ics[0].replace("\r\n ", "").replace("\n ", "")
+
+
+def test_confirmation_and_bulk_email_can_go_again_after_a_bounce(tenant, smtp):
+    start = (datetime.now(ZoneInfo("UTC")) + timedelta(days=4)).replace(microsecond=0).isoformat()
+    service = tenant.http.post("/api/services", json={"name": "Haircut", "minutes": 30}).json()["id"]
+    id = tenant.http.post("/api/appointments", json={"key": uuid4().hex, "service_id": service, "start": start, "smtp_account_id": str(tenant.account),
+                                                     "client_name": "Ravi", "client_email": "c@example.org"}).json()["id"]
+    again = lambda: tenant.http.post(f"/api/appointments/{id}/confirmation").status_code
+    assert again() == 409  # the first one still waits
+    run_account(tenant.account)
+    first = next(x for x in tenant.sends() if x.kind == "booking")
+    apply(tenant.id, Bounce(first.id, "hard", "5.1.1"))
+    assert again() == 409
+    assert tenant.http.post("/api/blocked/remove", json={"email": "c@example.org"}).status_code == 200
+    other = Tenant("Other", port=smtp.port)
+    assert other.http.post(f"/api/appointments/{id}/confirmation").status_code == 404
+    assert again() == 200
+    run_account(tenant.account)
+    assert len(smtp.messages) == 2
+
+    body = {"key": uuid4().hex, "smtp_account_id": str(tenant.account), "emails": "y@example.org"}
+    letter = tenant.http.post("/api/mailings", json=body | {"subject": "Closed", "message": "See you."}).json()["id"]
+    run_account(tenant.account)
+    more = lambda: tenant.http.post(f"/api/mailings/{letter}/send", json=body | {"key": uuid4().hex}).status_code
+    assert more() == 409  # accepted, so nobody gets it twice
+    apply(tenant.id, Bounce(next(x.id for x in tenant.sends() if x.kind == "mailing"), "soft", "5.0.0"))
+    assert more() == 200

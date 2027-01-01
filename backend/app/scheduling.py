@@ -152,6 +152,18 @@ def _notify(s, a: Appointment, c: Calendar, kinds: list[str]) -> None:
         a.email_problem = e.message
 
 
+def confirm_again(s, a: Appointment, c: Calendar) -> None:
+    """The same confirmation once more, for example after it bounced."""
+    if a.status == "cancelled" or a.starts_at <= now() or a.taken_down_at:
+        raise Problem("This appointment is over, cancelled or taken down.", 409)
+    if s.scalar(select(Send.id).where(Send.appointment_id == a.id, Send.kind != "reminder", Send.status.in_(["queued", "sending", "unknown"])).limit(1)):
+        raise Problem("An email about this appointment is still waiting or unclear.", 409)
+    _check_can_email(s, a)
+    account_id = s.scalar(select(Send.smtp_account_id).where(Send.appointment_id == a.id).order_by(Send.created_at.desc()).limit(1)) or c.smtp_account_id
+    _emails(s, a, sender.usable_account(s, account_id), ["booking"])
+    a.email_problem = ""
+
+
 def cancel(s, a: Appointment, c: Calendar, by_client: bool) -> None:
     """The business must be locked."""
     if a.status == "cancelled":

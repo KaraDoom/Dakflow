@@ -212,6 +212,15 @@ def cancel(id: UUID, s: TenantDb, business_id: BusinessId):
     return {"ok": True}
 
 
+@router.post("/appointments/{id}/confirmation")
+def confirm_again(id: UUID, s: TenantDb, business_id: BusinessId):
+    a, c = _locked(s, business_id, id)
+    scheduling.confirm_again(s, a, c)
+    s.commit()
+    _start_sending(s, id)
+    return {"ok": True}
+
+
 class Move(BaseModel):
     start: datetime
 
