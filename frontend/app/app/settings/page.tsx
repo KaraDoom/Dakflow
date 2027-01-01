@@ -2,6 +2,8 @@
 import { useEffect, useState } from "react";
 import { Button, ErrorNote, Field, Head, Load, Note } from "@/components/ui";
 import { api, useAction, useApi } from "@/lib/api";
+import { setZone } from "@/lib/format";
+import { ZoneField } from "@/components/zone";
 import { STATE_LIST, STATES } from "@/lib/tax";
 
 export default function Settings() {
@@ -19,12 +21,14 @@ function Form({ start, reload }: { start: any; reload: () => void }) {
   const wrong = (k: string) => save.error?.field === k ? save.error.message : undefined;
   const upload = (file?: File) => file && logo.run(async () => { const form = new FormData(); form.append("file", file); await api("POST", "/settings/logo", form); setStamp(Date.now()); reload(); });
   return <>
-    <form className="form" noValidate onSubmit={(e) => { e.preventDefault(); save.run(async () => { const { has_logo, gst_rates, currencies, tax_year, ...body } = f; await api("PUT", "/settings", { ...body, next_invoice_number: Number(f.next_invoice_number), next_tax_invoice_number: Number(f.next_tax_invoice_number) }); setSaved(true); }); }}>
+    <form className="form" noValidate onSubmit={(e) => { e.preventDefault(); save.run(async () => { const { has_logo, gst_rates, currencies, tax_year, timezones, coming_appointments, ...body } = f; await api("PUT", "/settings", { ...body, next_invoice_number: Number(f.next_invoice_number), next_tax_invoice_number: Number(f.next_tax_invoice_number) }); setZone(f.timezone); setSaved(true); reload(); }); }}>
       <h2>Business details</h2>
       <Field label="Business name" error={wrong("name")}><input {...on("name")} autoComplete="organization" /></Field>
       <div className="two"><Field label="Email shown on invoices" error={wrong("email")}><input {...on("email")} type="email" autoComplete="email" /></Field>
         <Field label="Phone" optional error={wrong("phone")}><input {...on("phone")} type="tel" autoComplete="tel" /></Field></div>
       <Field label="Address"><textarea {...on("address")} rows={3} autoComplete="street-address" /></Field>
+      <ZoneField names={f.timezones} value={f.timezone} error={wrong("timezone")} onChange={(timezone) => setF({ ...f, timezone })} help="Your appointments, invitations, proposals and emails use it, and clients see its name." />
+      {f.timezone !== start.timezone && <Note kind="warn"><span>{start.coming_appointments > 0 && `${start.coming_appointments} coming ${start.coming_appointments === 1 ? "appointment" : "appointments"} will show a different clock time. The real time stays the same. `}Your working hours keep the same clock times, now in the new zone. Invitations you already made and proposals you already sent do not change.</span></Note>}
       <h2>Currency and tax</h2>
       <Field label="Currency" error={wrong("currency")} help="New invoices use it. A draft changes when you save it again.">
         <select value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value, default_tax: e.target.value === "INR" ? f.default_tax : "tax" })}>{f.currencies.map((c: any) => <option key={c.code} value={c.code}>{c.name} ({c.code})</option>)}</select></Field>

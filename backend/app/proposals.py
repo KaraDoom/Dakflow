@@ -5,11 +5,10 @@ An accepted proposal makes one draft invoice; the database refuses a second one.
 """
 import hashlib
 import secrets
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID, uuid4
-from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import select
@@ -18,8 +17,8 @@ from . import activity, invoicing, pdfcheck, render, sender, tax
 from .config import limits
 from .errors import Problem
 from .invoicing import Email, InvoiceIn, ItemIn
-from .models import (Batch, Business, Calendar, Invoice, Proposal, ProposalPage, ProposalVersion, Send, SmtpAccount)
-from .timeutil import now
+from .models import (Batch, Business, Invoice, Proposal, ProposalPage, ProposalVersion, Send, SmtpAccount)
+from .timeutil import day_end, now, today
 
 Template = Literal["simple", "letter", "bold"]
 
@@ -60,16 +59,8 @@ class PdfIn(Common):
 SHAPE = {"form": FormIn, "pdf": PdfIn}
 
 
-def zone_of(s, business_id: UUID) -> str:
-    return s.scalar(select(Calendar.timezone).where(Calendar.business_id == business_id)) or "Asia/Kolkata"
-
-
-def _today(zone: str) -> date:
-    return now().astimezone(ZoneInfo(zone)).date()
-
-
 def _check_expiry(day: date, zone: str) -> None:
-    if not _today(zone) <= day <= _today(zone) + timedelta(days=5 * 366):
+    if not today(zone) <= day <= today(zone) + timedelta(days=5 * 366):
         raise Problem("Choose an expiry date from today on, within five years.", field="expires_on")
 
 
@@ -85,8 +76,8 @@ def as_invoice(v: ProposalVersion, source: str, day: date) -> InvoiceIn:
 
 def sheet(s, biz: Business, v: ProposalVersion, source: str) -> dict:
     """What a draft looks like with today's settings."""
-    zone = zone_of(s, biz.id)
-    day = _today(zone)
+    zone = biz.timezone
+    day = today(zone)
     if source == "pdf":
         return render.proposal_snapshot(biz, v, None, zone, day)
     data = as_invoice(v, source, day)
@@ -96,7 +87,7 @@ def sheet(s, biz: Business, v: ProposalVersion, source: str) -> dict:
 
 
 def _write(s, biz: Business, v: ProposalVersion, data: Common, source: str) -> None:
-    _check_expiry(data.expires_on, zone_of(s, biz.id))
+    _check_expiry(data.expires_on, biz.timezone)
     v.title, v.client_name, v.client_email, v.expires_on = data.title, data.client_name, data.client_email, data.expires_on
     v.content, v.currency = data.model_dump(mode="json"), biz.currency
     if source == "pdf":
@@ -181,8 +172,8 @@ def new_version(s, biz: Business, p: Proposal) -> ProposalVersion:
     v = _new_version(biz.id, p.id, last.number + 1)
     for k in ("title", "client_name", "client_email", "total", "currency", "expires_on", "content"):
         setattr(v, k, getattr(last, k))
-    zone = zone_of(s, biz.id)
-    v.expires_on = max(v.expires_on, _today(zone))
+    zone = biz.timezone
+    v.expires_on = max(v.expires_on, today(zone))
     s.add(v)
     s.flush()
     if p.source == "pdf":
@@ -207,9 +198,9 @@ def delete(s, p: Proposal) -> bool:
 # --- Sending -------------------------------------------------------------------------------
 
 def _freeze(s, biz: Business, v: ProposalVersion, source: str) -> None:
-    zone = zone_of(s, biz.id)
+    zone = biz.timezone
     _check_expiry(v.expires_on, zone)
-    v.expires_at = datetime.combine(v.expires_on + timedelta(days=1), datetime.min.time(), ZoneInfo(zone))
+    v.expires_at = day_end(v.expires_on, zone)
     v.currency = biz.currency
     v.snapshot = sheet(s, biz, v, source)
     v.total = Decimal(v.snapshot["total"])
@@ -295,7 +286,7 @@ def make_invoice(s, biz: Business, p: Proposal) -> Invoice:
     if not v:
         raise Problem("The client has not accepted this proposal.", 409)
     try:
-        data = as_invoice(v, p.source, _today(zone_of(s, biz.id)))
+        data = as_invoice(v, p.source, today(biz.timezone))
     except ValidationError as e:
         raise Problem(invoicing.explain(e.errors()[0]))
     with s.begin_nested():

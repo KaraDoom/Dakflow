@@ -16,7 +16,7 @@ from ..messages import appointment_url
 from ..models import Appointment, BlockedDate, Business, Calendar, ProposalVersion, Send, Service, SmtpAccount
 from ..scheduling import CalendarIn, Client
 from ..tasks import send_account
-from ..timeutil import now
+from ..timeutil import moment_of, now, today
 from .business import CsvIn, Key, _proposal_of, csv_file, like, send_row
 from .common import BusinessId, TenantDb, client_ip, find, page, rate_limit, start_task
 
@@ -32,7 +32,7 @@ def _start_sending(s, appointment_id) -> None:
 
 def _local(c: Calendar, value: datetime) -> datetime:
     """A time without a zone was typed on the business's own calendar."""
-    return value if value.tzinfo else value.replace(tzinfo=ZoneInfo(c.timezone))
+    return value if value.tzinfo else moment_of(value.date(), value.time(), c.timezone)
 
 
 # --- Booking settings ---------------------------------------------------------------------
@@ -153,8 +153,7 @@ def appointments(s: TenantDb, business_id: BusinessId, view: str = "", q: str = 
         query = query.where(or_(Appointment.client_name.ilike(like(q)), Appointment.client_email.ilike(like(q)),
                                 Appointment.client_phone.ilike(like(q))))
     rows, more = page(s, query, p)
-    c = s.get(Calendar, business_id)
-    return {"rows": [row(a) for a, in rows], "more": more, "timezone": c.timezone if c else "Asia/Kolkata",
+    return {"rows": [row(a) for a, in rows], "more": more, "timezone": s.get_one(Business, business_id).timezone,
             "has_services": bool(s.scalar(select(Service.id).where(Service.active).limit(1)))}
 
 
@@ -193,7 +192,7 @@ def create(data: BookIn, s: TenantDb, business_id: BusinessId):
 def get(id: UUID, s: TenantDb, business_id: BusinessId):
     a = find(s, Appointment, id)
     sends = s.scalars(select(Send).where(Send.appointment_id == id).order_by(Send.created_at.desc(), Send.id)).all()
-    return row(a) | {"note": a.note, "url": appointment_url(a), "timezone": s.get_one(Calendar, business_id).timezone,
+    return row(a) | {"note": a.note, "url": appointment_url(a), "timezone": s.get_one(Business, business_id).timezone,
                      "minutes": int((a.ends_at - a.starts_at).total_seconds() // 60), "service_id": a.service_id, "proposal": _proposal_of(s, a.proposal_id),
                      "sends": [send_row(x) for x in sends]}
 
@@ -332,14 +331,10 @@ def booking_page(token: str, request: Request, proposal: str = ""):
                 "services": [{"id": x.id, "name": x.name, "minutes": x.minutes} for x in services]}
 
 
-def _today(c: Calendar) -> date:
-    return now().astimezone(ZoneInfo(c.timezone)).date()
-
-
 def _week(s, c: Calendar, minutes: int, first: date | None, skip: UUID | None = None) -> dict:
     """The first seven days from `first` that can still be booked."""
-    today = _today(c)
-    return {"days": scheduling.free_times(s, c, minutes, max(first or today, today), 7, skip)}
+    earliest = today(c.timezone)
+    return {"days": scheduling.free_times(s, c, minutes, max(first or earliest, earliest), 7, skip)}
 
 
 @router.get("/public/booking/{token}/times")

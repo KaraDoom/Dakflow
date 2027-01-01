@@ -4,7 +4,7 @@ from typing import Annotated
 import pyotp
 import segno
 from fastapi import APIRouter, Cookie, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, select, update
 
 from .. import activity
@@ -14,7 +14,7 @@ from ..errors import Problem
 from ..models import Admin, AuthToken, Business, LoginSession, User
 from ..security import decrypt, encrypt, hash_password, hash_token, new_token, verify_password
 from ..tasks import system_email
-from ..timeutil import now
+from ..timeutil import now, read_zone, zones
 from .common import AdminLogin, BusinessId, client_ip, open_login, rate_limit, start_task
 
 router = APIRouter()
@@ -32,6 +32,9 @@ class Email(BaseModel):
 class NewPassword(BaseModel):
     token: str = Field(max_length=200)
     password: str = Field(min_length=10, max_length=200)
+    timezone: str | None = Field(default=None, max_length=60)  # asked with the first password of a business
+
+    _timezone = field_validator("timezone")(lambda v: v and read_zone(v))
 
 
 class Code(BaseModel):
@@ -46,7 +49,8 @@ def send_password_link(s, person: User | Admin, *, first: bool) -> bool:
     life = timedelta(hours=48) if first else timedelta(hours=1)
     s.add(AuthToken(token_hash=hash_token(token), expires_at=now() + life, **{column.key: person.id}))
     s.commit()
-    link = f"{settings().public_url}/set-password#{token}"
+    new = isinstance(person, User) and not person.password_hash
+    link = f"{settings().public_url}/set-password{'?new=1' if new else ''}#{token}"
     if first:
         subject, intro, valid = "Set your Clivoy password", "Your Clivoy account is ready. Choose your password here:", "48 hours"
     else:
@@ -73,10 +77,10 @@ def login(data: Login, request: Request, response: Response):
 @router.get("/me")
 def me(business_id: BusinessId):
     with system_session() as s:
-        name, status, email = s.execute(select(Business.name, Business.status, User.email)
+        name, status, zone, email = s.execute(select(Business.name, Business.status, Business.timezone, User.email)
                                         .join(User, User.business_id == Business.id)
                                         .where(Business.id == business_id)).one()
-        return {"business": name, "status": status, "email": email, "test_mail": settings().allow_private_smtp}
+        return {"business": name, "status": status, "email": email, "timezone": zone, "test_mail": settings().allow_private_smtp}
 
 
 @router.post("/auth/logout")
@@ -104,6 +108,12 @@ def forgot(data: Email, request: Request):
     return {"ok": True}
 
 
+@router.get("/public/time-zones")
+def time_zones():
+    names, old = zones()
+    return {"names": names, "old": old}
+
+
 @router.post("/auth/set-password")
 def set_password(data: NewPassword, request: Request):
     rate_limit("set-password", client_ip(request), 20, 3600)
@@ -116,6 +126,8 @@ def set_password(data: NewPassword, request: Request):
         token.used_at = now()
         admin = token.admin_id is not None
         person = s.get_one(Admin, token.admin_id) if admin else s.get_one(User, token.user_id)
+        if data.timezone and not admin and not person.password_hash:
+            s.get_one(Business, person.business_id).timezone = data.timezone
         person.password_hash = hash_password(data.password)
         column = LoginSession.admin_id if admin else LoginSession.user_id
         s.execute(delete(LoginSession).where(column == person.id))

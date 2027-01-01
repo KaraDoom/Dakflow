@@ -36,7 +36,7 @@ export async function start() {
   const browser = await chromium.launch();
   const problems = [];
   const open = async (options = {}) => {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, ...options });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, timezoneId: "Asia/Kolkata", ...options });
     const page = await context.newPage();
     page.setDefaultTimeout(12000);
     page.on("pageerror", (e) => problems.push(`${page.url()}: ${e.message}`));

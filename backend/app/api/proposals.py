@@ -114,7 +114,7 @@ def get(id: UUID, s: TenantDb, business_id: BusinessId):
         "invoice_problem": p.invoice_problem,
         "appointments": [{"id": a.id, "service": a.service_name, "starts_at": a.starts_at, "status": a.status} for a in s.scalars(
             select(Appointment).where(Appointment.proposal_id == id).order_by(Appointment.starts_at))],
-        "timezone": proposals.zone_of(s, business_id),
+        "timezone": biz.timezone,
         "sends": [send_row(x, x.proposal_version.title) | {"version": numbers[x.proposal_version_id]} for x in sends],
         "blocked": s.scalar(select(Suppression.reason).where(Suppression.email == v.client_email))}
 

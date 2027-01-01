@@ -1,9 +1,10 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AccountField, Share, useAccounts } from "@/components/send";
 import { Button, Confirm, Empty, ErrorNote, Field, Head, Load, Note } from "@/components/ui";
 import { api, useAction, useApi } from "@/lib/api";
-import { date, length } from "@/lib/format";
+import { date, length, zoneLabel } from "@/lib/format";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -33,14 +34,14 @@ function Services({ rows, reload }: { rows: any[]; reload: () => Promise<void> }
 }
 
 function Hours({ start, reload }: { start: any; reload: () => Promise<void> }) {
-  const [hours, setHours] = useState<[string, string][][]>(start.hours), [enabled, setEnabled] = useState(start.enabled), [zone, setZone] = useState(start.timezone);
+  const [hours, setHours] = useState<[string, string][][]>(start.hours), [enabled, setEnabled] = useState(start.enabled);
   const accounts = useAccounts(start.smtp_account_id ?? ""), { busy, error, run } = useAction(), [saved, setSaved] = useState(false);
-  const zones = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone").map((z) => z === "Asia/Calcutta" ? "Asia/Kolkata" : z) : [zone];
-  useEffect(() => setSaved(false), [hours, enabled, zone, accounts.chosen]);
+  useEffect(() => setSaved(false), [hours, enabled, accounts.chosen]);
   const change = (day: number, value: [string, string][]) => setHours(hours.map((h, n) => n === day ? value : h));
   return <><form className="section" noValidate onSubmit={(e) => { e.preventDefault(); run(async () => {
-    await api("PUT", "/calendar", { enabled, timezone: zone, smtp_account_id: accounts.chosen || null, hours }); await reload(); setSaved(true); }); }}>
+    await api("PUT", "/calendar", { enabled, smtp_account_id: accounts.chosen || null, hours }); await reload(); setSaved(true); }); }}>
     <h2>Working hours</h2>
+    <p className="muted">In {zoneLabel(start.timezone)}. <Link href="/app/settings">Change time zone</Link></p>
     <ul className="hours">{DAYS.map((name, d) => <li key={name}>
       <label className="check"><input type="checkbox" checked={hours[d].length > 0} onChange={(e) => change(d, e.target.checked ? [["10:00", "18:00"]] : [])} /><span>{name}</span></label>
       {hours[d].length ? <div className="stack stack--tight">{hours[d].map(([a, b], n) => <div className="row" key={n}>
@@ -49,7 +50,6 @@ function Hours({ start, reload }: { start: any; reload: () => Promise<void> }) {
         {n > 0 ? <Button onClick={() => change(d, hours[d].filter((_, i) => i !== n))}>Remove</Button> : hours[d].length < 3 && <Button onClick={() => change(d, [...hours[d], ["19:00", "21:00"]])}>Add more hours</Button>}</div>)}</div>
         : <span className="muted check">Closed</span>}</li>)}</ul>
     <div className="form">
-      <Field label="Time zone" error={error?.field === "timezone" ? error.message : undefined}><select value={zone} onChange={(e) => setZone(e.target.value)}>{[...new Set([zone, ...zones])].map((z) => <option key={z} value={z}>{z === "Asia/Kolkata" ? "India (Asia/Kolkata)" : z.replaceAll("_", " ")}</option>)}</select></Field>
       <h2>Online booking</h2>
       <label className="check"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /><span>Let clients book with my link<span className="help" style={{ display: "block" }}>They see only your free times, from 2 hours to 60 days ahead.</span></span></label>
       {!start.captcha_ready && <Note kind="warn"><span>Online booking is not switched on for Clivoy yet. Contact us.</span></Note>}

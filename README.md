@@ -153,7 +153,8 @@ After a change in the file, run the update command again, or push to GitHub if t
 ## Good to know
 
 - **Proposals** can be written in Clivoy or uploaded as a PDF (up to 3 MB and 30 pages). A file with a password, scripts or attached files is refused.
-- A proposal is open until the end of its expiry day, in the time zone of the booking calendar, or India time without one.
+- A proposal is open until the end of its expiry day, in the time zone of the business.
+- Each business has one time zone. It chooses it with its first password and can change it in Settings. Invitations and sent proposals keep the zone they were made in. Daily limits, plan months, the admin panel and the GST tax year use India time.
 - What was sent never changes. A change makes a new version, and the old link closes when the new version is sent.
 - Accepting makes one draft invoice. It is never sent by itself. For an uploaded PDF, the business must tick that it checked the tax first.
 - Typing a name and ticking a box is a simple acceptance, not a certified electronic signature.
@@ -195,7 +196,7 @@ cd backend && python -m venv .venv && . .venv/bin/activate && pip install -r req
 Browser tests need Playwright and a fresh test copy (part 2, with the admin's password link still unused):
 
 ```
-SMTP_HOST=mailpit node e2e/phase1.mjs && SMTP_HOST=mailpit node e2e/phase2.mjs && node e2e/proposals.mjs && node e2e/tax.mjs && node e2e/screens.mjs
+SMTP_HOST=mailpit node e2e/phase1.mjs && SMTP_HOST=mailpit node e2e/phase2.mjs && node e2e/proposals.mjs && node e2e/tax.mjs && SMTP_HOST=mailpit node e2e/timezones.mjs && node e2e/screens.mjs
 ```
 
 `e2e/website.mjs` checks the website without the app: `cd frontend && VERCEL=1 npm run build && VERCEL=1 npx next start -p 3100`, then `node e2e/website.mjs`.

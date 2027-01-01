@@ -27,7 +27,7 @@ PAY = {"kind": "plan", "plan_code": "starter", "interval": "monthly", "amount": 
 
 
 def link_token(mail):
-    return re.search(r"/set-password#(\S+)", mail[2])[1]
+    return re.search(r"/set-password\S*#(\S+)", mail[2])[1]
 
 
 def test_from_application_to_paid_invoice(smtp, admin, outbox):

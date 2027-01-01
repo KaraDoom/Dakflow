@@ -6,7 +6,7 @@ import { BASE, PASSWORD, check, mail, mails, shot, start, totp } from "./lib.mjs
 const { browser, open, problems } = await start();
 const id = Date.now().toString(36), owner = `owner-${id}@example.com`, client = `client-${id}@example.org`;
 const adminEmail = process.env.ADMIN_EMAIL || "admin@example.com";
-const link = (m) => m.Text.match(/http\S+set-password#\S+/)[0];
+const link = (m) => m.Text.match(/http\S+set-password\S*#\S+/)[0];
 const setPassword = async (page, url) => { await page.goto(url); await page.getByLabel("New password").fill(PASSWORD); await page.getByRole("button", { name: "Save password" }).click(); await page.getByRole("heading", { name: "Password saved" }).waitFor(); };
 
 // Visitor
