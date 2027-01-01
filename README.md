@@ -213,7 +213,7 @@ Tests need PostgreSQL and Redis on localhost. They erase only databases whose na
 docker run -d --name df-pg -p 5432:5432 -e POSTGRES_USER=clivoy_owner -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=clivoy_test \
   -e APP_DB_PASSWORD=dev -v ./docker/create-app-role.sh:/docker-entrypoint-initdb.d/role.sh postgres:18-alpine
 docker run -d --name df-redis -p 6379:6379 redis:8-alpine
-cd backend && python -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt && pytest -n 4
+cd backend && python3.12 -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt && pytest -n 4
 ```
 
 Browser tests need Playwright and a fresh test copy (part 2, with the admin's password link still unused):
