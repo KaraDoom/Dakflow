@@ -527,16 +527,12 @@ def invoice_send(data: SendIn, s: TenantDb, business_id: BusinessId):
 
 # --- CSV upload ---------------------------------------------------------------------------
 
-@router.get("/csv/sample")
-def csv_sample():
+@router.get("/csv/template")
+def csv_template():
     out = io.StringIO()
     w = csvlib.writer(out)
     w.writerow(["Client name", "Client email", "Client address", "Description", "Quantity", "Price", "Invoice date", "Due date", "Notes",
                 "Tax rate (%)", "Prices include tax", "Client tax number", "CGST (%)", "SGST (%)", "IGST (%)", "Place of supply", "HSN/SAC", "Reverse charge"])
-    w.writerow(["Example Client", "client@example.com", "Pune", "Website design", "1", "15000", "01/01/2027", "15/01/2027", "Thank you",
-                "", "", "", "", "", "", "", "", ""])
-    w.writerow(["Client With Tax", "accounts@example.com", "12 Sample Road", "Website design", "1", "15000", "01/01/2027", "15/01/2027", "",
-                "10", "no", "", "", "", "", "", "", ""])
     return Response("\ufeff" + out.getvalue(), media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="clivoy-invoices.csv"'})
 

@@ -5,8 +5,8 @@ import { Inbox, Party } from "@/components/try-it";
 import { fromSite } from "@/lib/server";
 import "./home.css";
 
-const LOG = [["Invoice INV-0042", "maya@cole.example", "Accepted by server", "good"], ["Reminder, Tuesday 11:30 am", "maya@cole.example", "Accepted by server", "good"],
-  ["Proposal, garden design", "sam@oldaddress.example", "Bounced, so we stop emailing it", "bad"], ["Invitation, open evening", "lee@example.org", "Unclear, so we ask you first", "warn"]];
+const LOG = [["Accepted by server", "Your email provider took the message", "Counted as one email", "good"], ["Failed", "The server refused the message", "Not counted", "bad"],
+  ["Bounced", "The address does not work", "We stop emailing it", "bad"], ["Unclear", "The connection broke before an answer came", "We ask you first", "warn"]];
 const START = [["Apply", "Tell us about your business. It takes a few minutes."], ["We call you", "We answer your questions and confirm the plan."],
   ["Pay directly", "We send you the payment details. Nothing renews by itself."], ["Connect your email", "Do it yourself, or ask us to set it up."]];
 
@@ -20,8 +20,8 @@ export default async function Home() {
       <p>Send one link with your picture, date and place. Guests reply yes, no or maybe, and you see the list. Go on, answer this one.</p></div><Party /></div></section>
     <section className="band"><div className="container"><div className="wide-say"><h2>You see what really happened to every email</h2>
       <p>Clivoy shows the real answer from your email provider. If an address bounces, it stops emailing it. If a result is unclear, it asks you and never sends twice.</p></div>
-      <ul className="log">{LOG.map(([what, to, word, kind]) => <li key={what}><strong>{what}</strong><span className="fig">{to}</span><span className={`log__is log__is--${kind}`}>{word}</span></li>)}</ul>
-      <p className="muted small log__note">Example emails. Your email password is stored encrypted and never shown again.</p></div></section>
+      <ul className="log">{LOG.map(([result, why, then, kind]) => <li key={result}><strong className={`log__is--${kind}`}>{result}</strong><span>{why}</span><span className="log__then">{then}</span></li>)}</ul>
+      <p className="muted small log__note">Your email password is stored encrypted and never shown again.</p></div></section>
     <section className="band band--coral"><div className="container"><h2>Start in four steps</h2>
       <ol className="start">{START.map(([t, p]) => <li key={t}><h3>{t}</h3><p>{p}</p></li>)}</ol></div></section>
     <section className="band" id="pricing"><div className="container"><Prices plans={site.plans} /></div></section>
