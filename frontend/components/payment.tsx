@@ -17,8 +17,8 @@ function usual(site: any, p: any): string {
 
 export function PaymentFields({ value: p, onChange, first, error }: { value: any; onChange: (p: any) => void; first?: boolean; error?: { field?: string; message: string } | null }) {
   const { data: site } = useApi("/public/site");
-  // The plan can come from the application, so its price is filled in without a choice here.
-  useEffect(() => { if (site && p.plan_code && !p.amount) onChange({ ...p, amount: usual(site, p) }); }, [site, p.plan_code]);
+  // The plan can come from the application, or the choice can be made before the prices arrive.
+  useEffect(() => { const amount = site && !p.amount ? usual(site, p) : ""; if (amount) onChange({ ...p, amount }); }, [site, p.plan_code]);
   const on = (k: string) => ({ name: k, value: p[k], onChange: (e: any) => onChange({ ...p, [k]: e.target.value }) });
   const priced = (k: string) => ({ name: k, value: p[k], onChange: (e: any) => { const next = { ...p, [k]: e.target.value }; onChange({ ...next, amount: site ? usual(site, next) : p.amount }); } });
   const wrong = (k: string) => error?.field?.endsWith(k) ? error.message : undefined;
