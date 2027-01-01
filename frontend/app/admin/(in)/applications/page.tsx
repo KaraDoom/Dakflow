@@ -22,7 +22,7 @@ function Row({ a, reload }: { a: any; reload: () => void }) {
     <p className="wrap">{a.about}</p>
     <dl className="facts">{[["Contact", a.contact_name], ["Email", a.email], ["Phone", a.phone], ["City", a.city], ["Website", a.website], ["Email provider", a.email_provider], ["Plan", a.plan_code]]
       .filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
-      <div><dt>GST registered</dt><dd>{a.gst_registered ? <Status of="warn" word="Yes, check before approving" /> : "No"}</dd></div></dl>
+      <div><dt>Registered for tax</dt><dd>{a.gst_registered ? "Yes" : "No"}</dd></div></dl>
     <div className="form"><Field label="Your notes" optional><textarea value={notes} rows={2} onChange={(e) => setNotes(e.target.value)} /></Field><ErrorNote error={error} />
       <div className="row">{!done && <Link className="btn btn--main" href={`/admin/customers/new?application=${a.id}`}>Create customer</Link>}
         <Button busy={busy} onClick={() => save(done ? "new" : a.status)}>Save notes</Button>

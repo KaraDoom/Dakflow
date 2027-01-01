@@ -55,7 +55,7 @@ def apply(data: ApplicationIn, request: Request):
         s.commit()
     start_task(system_email, settings().admin_notify_email, f"New application: {data.business_name}",
                f"Business: {data.business_name}\nContact: {data.contact_name}\nEmail: {data.email}\n"
-               f"Phone: {data.phone}\nCity: {data.city}\nGST registered: {'yes' if data.gst_registered else 'no'}\n"
+               f"Phone: {data.phone}\nCity: {data.city}\nRegistered for tax: {'yes' if data.gst_registered else 'no'}\n"
                f"Plan: {chosen['name'] if chosen else 'not chosen'}\n\nReview it: {settings().public_url}/admin/applications\n")
     return {"ok": True}
 
