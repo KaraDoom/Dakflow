@@ -32,7 +32,7 @@ await phone.locator(".slots").last().getByText("11:00 am", { exact: true }).clic
 await phone.getByRole("button", { name: "Book this time" }).click(); await phone.getByText("Client name is empty.").first().waitFor();
 await phone.getByLabel("Your name").fill("Farah <b>Khan</b>"); await phone.getByLabel("Your email").fill(visitorEmail); await phone.getByLabel("Your phone").fill("9876543210"); await shot(phone, "booking-details-phone");
 await phone.getByRole("button", { name: "Book this time" }).dblclick(); await phone.getByRole("heading", { name: "You are booked" }).waitFor(); await shot(phone, "booking-done-phone");
-const confirmation = await mail(visitorEmail, "Your appointment is booked");
+const confirmation = await mail(visitorEmail, "is confirmed");
 check(!JSON.stringify(confirmation).includes("Farah"), "the visitor's text is not in the email");
 check(confirmation.Attachments.length + confirmation.Inline.length >= 1, "the email has a calendar invite");
 check(await mails(visitorEmail) === 1, "a double tap books once");
@@ -46,7 +46,7 @@ await phone.getByText("You asked to move to").waitFor(); await shot(phone, "appo
 await me.goto(`${BASE}/app`); await me.getByText("1 client asks for a new appointment time").waitFor(); await shot(me, "home-with-request");
 await me.getByRole("link", { name: "Answer" }).click(); await me.locator("tbody a").first().click();
 await me.getByRole("button", { name: "Accept new time" }).waitFor(); await shot(me, "appointment-request"); await me.getByRole("button", { name: "Accept new time" }).click();
-check(await mail(visitorEmail, "Your appointment has a new time"), "the client is told about the new time");
+check(await mail(visitorEmail, "has a new time"), "the client is told about the new time");
 await me.getByText("Goes out on").waitFor(); await shot(me, "appointment"); check(true, "the reminder waits for its time");
 
 // The form, with a clash

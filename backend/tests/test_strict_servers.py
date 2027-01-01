@@ -36,7 +36,7 @@ def _check(raw: bytes):
         data = p.get_payload(decode=True)
         assert p.get("Content-Transfer-Encoding") != "base64" or not data.isascii()
         links[p.get_content_type()] = sorted(re.findall(r"https?://[^\s\"<>]+", data.decode()))
-        if p.get_content_subtype() == "ics":
+        if p.get_filename():
             assert p.get_param("name") == p.get_filename()
     assert links["text/plain"] == links["text/html"]
     return m
@@ -80,6 +80,37 @@ def test_all_emails_with_accents_are_plain_ascii(tenant, smtp):
     assert ("Fermé lundi, à bientôt " * 4).strip() in [m["Subject"] for m in seen]
     ics = [p.get_content() for m in seen for p in m.walk() if p.get_content_type() == "text/calendar"]
     assert "Dégustation" in ics[0].replace("\r\n ", "").replace("\n ", "")
+
+
+def test_appointment_is_a_correct_meeting_request(tenant, smtp):
+    """RFC 5546 and 6047: a request, its new time and its cancellation belong together."""
+    start = (datetime.now(ZoneInfo("UTC")) + timedelta(days=4)).replace(microsecond=0)
+    service = tenant.http.post("/api/services", json={"name": "Haircut", "minutes": 30}).json()["id"]
+    id = tenant.http.post("/api/appointments", json={"key": uuid4().hex, "service_id": service, "start": start.isoformat(), "smtp_account_id": str(tenant.account),
+                                                     "client_name": "Visitor text", "client_email": "c@example.org"}).json()["id"]
+    run_account(tenant.account)
+    assert tenant.http.post(f"/api/appointments/{id}/move", json={"start": (start + timedelta(days=1)).isoformat()}).status_code == 200
+    run_account(tenant.account)
+    assert tenant.http.post(f"/api/appointments/{id}/cancel").status_code == 200
+    run_account(tenant.account)
+    uids, numbers = set(), []
+    for raw, method in zip([x[1] for x in smtp.messages], ("REQUEST", "REQUEST", "CANCEL"), strict=True):
+        m = _check(raw)
+        inline, attached = [p for p in m.walk() if p.get_content_type() == "text/calendar"]
+        assert attached.get_filename() == "invite.ics" and attached.get_param("method") == method
+        assert inline.get_param("method") == method and inline.get_content_charset() == "utf-8"
+        text = inline.get_payload(decode=True).decode()
+        assert b"Visitor text" not in raw and text == attached.get_payload(decode=True).decode() and "Visitor" not in text and "http" not in text
+        assert all(len(x.encode()) <= 75 for x in text.split("\r\n"))
+        rows = text.replace("\r\n ", "").split("\r\n")
+        for once in ("BEGIN:VEVENT", "UID:", "DTSTAMP:", "DTSTART:", "DTEND:", "SUMMARY:", "ORGANIZER;", "ATTENDEE;", "SEQUENCE:", "STATUS:"):
+            assert len([x for x in rows if x.startswith(once)]) == 1, once
+        assert f"METHOD:{method}" in rows and f"STATUS:{'CANCELLED' if method == 'CANCEL' else 'CONFIRMED'}" in rows
+        assert next(x for x in rows if x.startswith("ORGANIZER")).endswith("mailto:" + m["From"].addresses[0].addr_spec)
+        assert next(x for x in rows if x.startswith("ATTENDEE")).endswith("mailto:c@example.org")
+        uids.add(next(x for x in rows if x.startswith("UID:")))
+        numbers.append(int(next(x for x in rows if x.startswith("SEQUENCE:"))[9:]))
+    assert len(uids) == 1 and numbers == [0, 1, 2]
 
 
 def test_an_address_is_not_used_as_the_sender_name(tenant, smtp):

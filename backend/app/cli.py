@@ -1,12 +1,13 @@
 """python -m app.cli create-admin you@example.com
 python -m app.cli test-email you@example.com
-python -m app.cli reset-two-step"""
+python -m app.cli reset-two-step
+python -m app.cli find-block"""
 import sys
 from smtplib import SMTPException
 
 from sqlalchemy import delete, select
 
-from . import activity
+from . import activity, findblock
 from .api.auth import send_password_link
 from .db import system_session
 from .models import Admin, LoginSession
@@ -14,6 +15,8 @@ from .services import send_own
 
 
 def main(args: list[str]) -> int:
+    if args == ["find-block"]:
+        return findblock.run()
     if args[:1] == ["test-email"] and len(args) == 2:
         try:
             send_own(args[1], "Clivoy can send email", "This is a test from your Clivoy server. You do not need to do anything.\n")
