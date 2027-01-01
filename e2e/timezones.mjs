@@ -1,6 +1,6 @@
 // A business in New York, its guests on phones in London. Run after phase1.mjs, which creates the admin it signs in as.
 import { readFileSync } from "node:fs";
-import { BASE, PASSWORD, check, mail, shot, start, totp } from "./lib.mjs";
+import { BASE, PASSWORD, check, mail, pickDay, shot, start, totp } from "./lib.mjs";
 
 const { browser, open, problems } = await start();
 const { secret, adminEmail } = JSON.parse(readFileSync("/tmp/clivoy-e2e.json", "utf8"));
@@ -36,14 +36,14 @@ const link = new URL(await me.getByRole("link", { name: "WhatsApp" }).getAttribu
 const guest = await open(phone); await guest.goto(link); await guest.getByText(/6:30 pm \(New York time, GMT-[45]\)/).waitFor(); await shot(guest, "zone-invitation-phone"); check(true, "a guest in London sees New York time, by name");
 
 // A booking
-await me.goto(`${BASE}/app/appointments/settings`); await me.getByText(/In New York time, GMT-[45]/).waitFor();
-await me.getByLabel("Service name").fill("Book advice"); await me.getByLabel("Length in minutes").fill("60"); await press(me, "Add service"); await me.getByText("1 hour", { exact: true }).waitFor(); await shot(me, "zone-booking-settings");
+await me.goto(`${BASE}/app/appointments/settings/hours`); await me.getByText(/In New York time, GMT-[45]/).waitFor(); await shot(me, "zone-booking-settings");
+await me.goto(`${BASE}/app/appointments/types/new`); await me.getByLabel("Name", { exact: true }).fill("Book advice"); await me.getByLabel("Length").selectOption("60"); await me.getByLabel("Phone call").uncheck(); await me.getByLabel("In person").check(); await press(me, "Add meeting type"); await me.getByText("1 hour, In person").waitFor();
 await me.goto(`${BASE}/app/email-accounts/new`); await me.getByLabel("Name for this account").fill("Main"); await me.getByLabel("From name").fill("Hudson Books"); await me.getByLabel("From email").fill(`shop-${id}@example.com`);
 await press(me, "Use the test mail server"); await me.getByLabel("Server", { exact: true }).fill(process.env.SMTP_HOST || "localhost"); await press(me, "Save and test"); await me.getByText("Working", { exact: true }).waitFor();
-await me.goto(`${BASE}/app/appointments/settings`); await me.getByLabel("Let clients book with my link").check(); await press(me, "Save online booking"); await me.getByRole("heading", { name: "Your booking link" }).waitFor();
-const book = await me.locator('a[href*="/b/"]').first().getAttribute("href"), visitor = `visitor-${id}@example.org`;
-await guest.goto(book); await guest.getByText(/Times on .*\(New York time, GMT-[45]\)/).waitFor(); await guest.locator(".day:not([disabled])").nth(1).click(); await guest.locator(".slots").last().getByText("11:00 am", { exact: true }).click();
-await guest.getByRole("heading", { name: /11:00 am \(New York time, GMT-[45]\)/ }).waitFor(); await shot(guest, "zone-booking-phone");
+await me.goto(`${BASE}/app/appointments/settings/online`); await me.getByLabel("Let clients book with my link").check(); await press(me, "Save online booking"); await me.getByRole("heading", { name: "Your booking link" }).waitFor();
+const book = await me.locator('a[href*="/book/"]').first().getAttribute("href"), visitor = `visitor-${id}@example.org`;
+await guest.goto(book); await guest.getByText(/Times are in New York time, GMT-[45]/).waitFor(); await pickDay(guest, 1); await guest.locator(".slots").last().getByText("11:00 am", { exact: true }).click(); await press(guest, "Continue with 11:00 am");
+await guest.getByText(/11:00 am \(New York time, GMT-[45]\)/).waitFor(); await shot(guest, "zone-booking-phone");
 await guest.getByLabel("Your name").fill("Oliver"); await guest.getByLabel("Your email").fill(visitor); await press(guest, "Book this time"); await guest.getByRole("heading", { name: "You are booked" }).waitFor();
 check(/11:00 am \(New York time, GMT-[45]\)/.test((await mail(visitor, "is confirmed")).Text), "the booking email names the zone");
 await guest.getByRole("link", { name: "Open my appointment" }).click(); await guest.getByText(/11:00 am to 12:00 pm \(New York time, GMT-[45]\)/).waitFor(); await shot(guest, "zone-appointment-phone");

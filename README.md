@@ -196,7 +196,13 @@ After a change in the file, run the update command again, or push to GitHub if t
 - An address can send 10 emails a day until its SPF, DKIM and DMARC checks pass. **Email accounts** shows the customer what to add.
 - After that it starts at 50 a day and grows to 500 while few emails bounce. It grows only if the bounce inbox is connected. Free addresses, such as gmail.com, stop at 100.
 - You can set a fixed number for a customer in the admin panel. It then counts for every address, also before the checks pass. Leave it empty for automatic. These numbers are in `backend/settings/plans.json`.
-- An appointment holds one email for its reminder when it is booked, so the reminder goes out even after the limit is reached.
+- An appointment holds one email for each reminder and each person when it is booked, so reminders go out even after the limit is reached.
+- **Meeting types** are by phone, by video, at the business or at the client. The business pastes its own Google Meet, Zoom or Teams link. Clivoy does not make video calls or connect to outside calendars yet.
+- A booking page is at `/book/name` and a meeting type at `/book/name/type`. Older `/b/` links still work. Pages are hidden from search engines. Changing the name stops the links with the old name.
+- Only `/embed/` pages can be shown inside other websites. The button code that customers copy loads `/embed.js` from your address, so keep `PUBLIC_URL` right.
+- Emails to a business about bookings come from Clivoy's own email and do not count in its plan. They never hold what the visitor wrote.
+- Event reminders are queued when they are due. If one cannot go out, for example because no emails are left, it is not tried again and the host sees why.
+- The update that adds meeting types changes the database (`0013`). Going back needs a backup, so make one before you update.
 - Extra emails cannot be used while a plan has ended. They come back when the plan is renewed.
 - One row in an invoice CSV makes one invoice. Several items on one invoice need the form.
 
@@ -219,7 +225,7 @@ cd backend && python3.12 -m venv .venv && . .venv/bin/activate && pip install -r
 Browser tests need Playwright and a fresh test copy (part 2, with the admin's password link still unused):
 
 ```
-SMTP_HOST=mailpit node e2e/phase1.mjs && SMTP_HOST=mailpit node e2e/phase2.mjs && node e2e/proposals.mjs && node e2e/tax.mjs && SMTP_HOST=mailpit node e2e/timezones.mjs && SMTP_HOST=mailpit node e2e/admin.mjs && SMTP_HOST=mailpit node e2e/everyone.mjs && SMTP_HOST=mailpit node e2e/bulk.mjs && node e2e/screens.mjs
+SMTP_HOST=mailpit node e2e/phase1.mjs && SMTP_HOST=mailpit node e2e/phase2.mjs && node e2e/meetings.mjs && node e2e/proposals.mjs && node e2e/tax.mjs && SMTP_HOST=mailpit node e2e/timezones.mjs && SMTP_HOST=mailpit node e2e/admin.mjs && SMTP_HOST=mailpit node e2e/everyone.mjs && SMTP_HOST=mailpit node e2e/bulk.mjs && node e2e/screens.mjs
 ```
 
 `e2e/mailaccounts.mjs` checks the email account form and a bounced address. It needs the backend’s Python packages and settings in the same shell. Run it after `phase2.mjs`.

@@ -5,7 +5,7 @@ const api = process.env.API_URL || "http://localhost:8000";
 const siteOnly = !!(process.env.VERCEL || process.env.NETLIFY);
 const appUrl = siteOnly ? (process.env.APP_URL || "").trim().replace(/\/$/, "") : "";
 if (appUrl && !/^https:\/\/[^/\s]+$/.test(appUrl)) throw new Error("APP_URL must look like https://clivoy.example.com");
-const needsApp = ["/login", "/forgot", "/set-password", "/apply", "/report", "/opt-out/:path*", "/app/:path*", "/admin/:path*", "/a/:path*", "/b/:path*", "/i/:path*", "/p/:path*", "/v/:path*"];
+const needsApp = ["/login", "/forgot", "/set-password", "/apply", "/report", "/opt-out/:path*", "/app/:path*", "/admin/:path*", "/a/:path*", "/b/:path*", "/book/:path*", "/embed/:path*", "/i/:path*", "/p/:path*", "/v/:path*"];
 const dev = process.env.NODE_ENV === "development";
 
 const security = [
@@ -21,6 +21,8 @@ const security = [
 const captcha = "https://challenges.cloudflare.com";
 const booking = security.map((h) => h.key !== "Content-Security-Policy" ? h
   : { ...h, value: h.value.replace("script-src 'self'", `script-src 'self' ${captcha}`) + `; frame-src ${captcha}` });
+// Other websites may show this page inside their own.
+const embed = booking.map((h) => h.key !== "Content-Security-Policy" ? h : { ...h, value: h.value.replace("frame-ancestors 'none'", "frame-ancestors *") });
 const hidden = [{ key: "X-Robots-Tag", value: "noindex, nofollow" }];
 
 /** @type {import('next').NextConfig} */
@@ -34,7 +36,8 @@ export default {
   headers: async () => [
     { source: "/:path*", headers: security },
     ...(siteOnly ? [{ source: "/:path*", headers: hidden }] : []), // search engines should find the real address
-    { source: "/b/:path*", headers: booking },
-    ...["/p/:path*", "/i/:path*", "/a/:path*", "/b/:path*", "/v/:path*", "/opt-out/:path*", "/app/:path*", "/admin/:path*", "/set-password"].map((source) => ({ source, headers: hidden })),
+    { source: "/book/:path*", headers: booking },
+    { source: "/embed/:path*", headers: embed },
+    ...["/p/:path*", "/i/:path*", "/a/:path*", "/b/:path*", "/book/:path*", "/embed/:path*", "/v/:path*", "/opt-out/:path*", "/app/:path*", "/admin/:path*", "/set-password"].map((source) => ({ source, headers: hidden })),
   ],
 };

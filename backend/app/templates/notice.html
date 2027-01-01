@@ -6,7 +6,7 @@
 <p style="margin:0 0 20px;font-size:15px;color:#6b625d">{{ business }}</p>
 <p style="margin:0 0 16px;font-size:24px;line-height:1.25;font-weight:bold">{{ heading }}</p>
 {% for line in lines %}
-<p style="margin:0 0 6px;font-size:16px;line-height:1.5">{{ line }}</p>
+<p style="margin:0 0 6px;font-size:16px;line-height:1.5">{{ line|linked }}</p>
 {% endfor %}
 {% if body %}
 <p style="margin:16px 0 0;font-size:16px;line-height:1.5;white-space:pre-line">{{ body }}</p>

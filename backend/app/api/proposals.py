@@ -245,7 +245,7 @@ def public_page(token: str, request: Request):
         booking = booking_url(s, biz) if is_now in ("sent", "accepted") else None
         return {"state": is_now, "source": s.get_one(Proposal, v.proposal_id).source, "sheet": v.snapshot, "pages": _pages(s, v),
                 "can_answer": is_now == "sent" and biz.status == "active", "answered_at": v.answered_at,
-                "booking": f"/b/{booking.rsplit('/', 1)[1]}?proposal={token}" if booking else None}
+                "booking": f"/book/{booking.rsplit('/', 1)[1]}?proposal={token}" if booking else None}
 
 
 def _still_shown(s, token: str, request: Request) -> ProposalVersion:

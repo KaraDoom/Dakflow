@@ -14,7 +14,7 @@ const visit = async (p, path) => {
   await ready(p); if (await p.locator(".note--error").count()) throw new Error(`${path} shows an error`); await shot(p, `screen${path.replace(/\W/g, "-")}`);
 };
 let seen = 0; const go = async (p, path) => { await visit(p, path); seen++; };
-for (const path of ["", "/emails", "/email-accounts", "/email-accounts/new", "/usage", "/settings", "/appointments/settings"]) await go(me, `/app${path}`);
+for (const path of ["", "/emails", "/email-accounts", "/email-accounts/new", "/usage", "/settings", "/appointments/settings", "/appointments/settings/hours", "/appointments/settings/online", "/appointments/types/new", "/appointments/calendar"]) await go(me, `/app${path}`);
 for (const list of ["proposals", "invoices", "appointments", "invitations", "email-accounts"]) {
   await go(me, `/app/${list}`); const first = await me.locator(`main a[href^="/app/${list}/"]`).evaluateAll((all) => all.map((a) => a.getAttribute("href")).find((h) => /\/[0-9a-f-]{36}$/.test(h)));
   if (!first) throw new Error(`no link in the list of ${list}`); await go(me, first); if (list === "invitations") { await go(me, `${first}/edit`); await go(me, `${first}/guests`); }
@@ -36,7 +36,7 @@ await press(me, "Open menu"); await me.keyboard.press("Escape"); if (await side.
 await press(me, "Open menu"); await side.getByRole("link", { name: "Appointments" }).click(); await me.getByRole("heading", { name: "Appointments" }).waitFor(); check(!(await side.isVisible()), "the phone menu opens, and closes with Escape and after a choice");
 
 // A page is reported, taken down and put back
-await me.goto(`${BASE}/app/invitations`); await me.locator("tbody a").first().click();
+await me.goto(`${BASE}/app/invitations`); await me.locator("tbody tr").filter({ hasNotText: /Cancelled/ }).locator("a").first().click();
 const page = new URL(await me.getByRole("link", { name: "WhatsApp" }).getAttribute("href")).searchParams.get("text").match(/http\S+/)[0], guest = await open();
 await guest.goto(page); await guest.getByRole("link", { name: "Report abuse" }).click(); await guest.waitForURL(/report/); await guest.getByLabel("What is wrong?").selectOption({ index: 1 }); await press(guest, "Send report"); await guest.getByRole("heading", { name: "Thank you" }).waitFor();
 await admin.goto(`${BASE}/admin/abuse`); await press(admin, "Take down page"); await press(admin, "Take down"); await admin.getByRole("button", { name: "Put the page back" }).waitFor();

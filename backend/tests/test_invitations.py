@@ -38,7 +38,7 @@ def test_reply_counts_and_same_person_replaces_reply(tenant):
     assert answer(token, "a@Example.org", "no", 3).status_code == 200
     assert answer(token, "b@example.org", "maybe", 1).status_code == 200
     g = tenant.http.get(f"/api/invitations/{id}/guests").json()
-    assert g["totals"] == {"yes": 1, "maybe": 1, "no": 1, "coming": 4} and len(g["rows"]) == 3
+    assert g["totals"] == {"yes": 1, "maybe": 1, "no": 1, "coming": 4, "waiting": 0} and len(g["rows"]) == 3
     for bad in ("12", "not an email@", "abc"):
         assert answer(token, bad).status_code == 422
     assert answer(token, guests=0).status_code == 422 and answer(token, answer="sure").status_code == 422
@@ -150,3 +150,165 @@ def test_only_an_invitation_that_was_not_emailed_can_be_deleted(tenant, smtp):
     assert tenant.http.get(f"/api/invitations/{draft}").status_code == 404
     mail(tenant, sent, "a@example.org")
     assert tenant.http.delete(f"/api/invitations/{sent}").status_code == 409
+
+
+# --- Bigger events ------------------------------------------------------------------------
+
+def news(t, id, path="news", **kw):
+    return t.http.post(f"/api/invitations/{id}/{path}", json={"key": uuid4().hex, "smtp_account_id": str(t.account), **kw})
+
+
+def change(t, id, **kw):
+    d = t.http.get(f"/api/invitations/{id}").json()
+    return t.http.put(f"/api/invitations/{id}", json={k: d[k] for k in ("title", "starts_at", "place", "message")} | kw)
+
+
+def mails(smtp):
+    out = []
+    for to, raw in smtp.messages:
+        m = message_from_bytes(raw, policy=policy.default)
+        ics = next((p.get_content() for p in m.walk() if p.get_content_type() == "text/calendar"), "")
+        out.append((to, m["Subject"], m.get_body(("plain",)).get_content(), ics.replace("\r\n ", "")))
+    smtp.messages.clear()
+    return out
+
+
+def test_places_and_waiting_list(tenant, smtp):
+    id, token = create(tenant, capacity=3, waiting_list=True)
+    assert answer(token, "a@example.org", guests=2).json()["waiting"] is False
+    assert answer(token, "b@example.org", guests=2).json()["waiting"] is True
+    assert answer(token, "c@example.org", "maybe", 9).json()["waiting"] is False  # only a yes takes places
+    assert answer(token, "a@example.org", guests=3).json()["waiting"] is False  # their own 2 count once
+    r = answer(token, "a@example.org", guests=4)
+    assert r.status_code == 409 and r.json()["field"] == "guests"  # and the place they have is not lost
+    g = tenant.http.get(f"/api/invitations/{id}/guests?answer=waiting").json()
+    assert g["totals"] == {"yes": 1, "maybe": 1, "no": 0, "coming": 3, "waiting": 2} and [x["name"] for x in g["rows"]] == ["Meera"]
+    page = Client().get(f"/api/public/invitations/{token}").json()
+    assert page["full"] and page["waiting_list"] and "capacity" not in page
+    mail(tenant, id, "a@example.org")
+    r = tenant.http.post(f"/api/invitations/{id}/guests/{g['rows'][0]['id']}/place")
+    assert r.json() == {"emailed": True} and tenant.http.post(f"/api/invitations/{id}/guests/{g['rows'][0]['id']}/place").status_code == 409
+    run_account(tenant.account)
+    assert sorted((m[0], m[1]) for m in mails(smtp))[1][0] == "b@example.org"
+    change(tenant, id, waiting_list=False)
+    assert answer(token, "d@example.org").status_code == 409
+
+
+def test_event_questions(tenant, smtp):
+    id, token = create(tenant, questions=[{"id": "food", "label": "Food", "kind": "choice", "options": ["Veg", "Not veg"], "required": True}])
+    assert answer(token).json()["field"] == "answers.food"
+    assert answer(token, answer="no").status_code == 200  # nobody who stays away has to choose food
+    assert answer(token, answers={"food": "Veg"}).status_code == 200
+    change(tenant, id, questions=[])
+    csv = tenant.http.get(f"/api/invitations/{id}/guests.csv").text
+    assert "Food" in csv.splitlines()[0] and "Veg" in csv.splitlines()[1]
+
+
+def test_online_event_shows_the_link_only_to_guests(tenant):
+    id, token = create(tenant, mode="video", place="", link="https://meet.example.com/party")
+    http = Client()
+    assert "party" not in http.get(f"/api/public/invitations/{token}").text
+    assert "party" not in http.get(f"/api/public/invitations/{token}/event.ics").text
+    assert answer(token, answer="no").json()["join"] == []
+    assert "https://meet.example.com/party" in str(answer(token).json()["join"])
+    for bad in ({"mode": "in_person", "place": ""}, {"link": "http://a.example.com"}, {"color": "red"}, {"ends_at": now().isoformat()},
+                {"reply_by": (now() + timedelta(days=40)).isoformat()}, {"capacity": 0}):
+        assert tenant.http.post("/api/invitations", json={"key": uuid4().hex, "invitation": {
+            "title": "x", "starts_at": (now() + timedelta(days=20)).isoformat(), "place": "Pune", **bad}}).status_code in (400, 422), bad
+
+
+def test_replies_close_on_the_last_day(tenant):
+    id, token = create(tenant, reply_by=(now() + timedelta(days=5)).isoformat())
+    assert answer(token).status_code == 200
+    with system_session() as s:
+        s.query(Invitation).update({"reply_by": now() - timedelta(minutes=1)})
+        s.commit()
+    assert answer(token).status_code == 409 and Client().get(f"/api/public/invitations/{token}").json()["open"] is False
+
+
+def test_guests_hear_about_a_change_once_and_only_when_asked(tenant, smtp):
+    id, token = create(tenant)
+    change(tenant, id, place="Aundh")
+    assert not tenant.http.get(f"/api/invitations/{id}").json()["changed"]  # nobody knows about it yet
+    mail(tenant, id, "a@example.org, b@example.org")
+    run_account(tenant.account)
+    answer(token, "b@example.org", "no")
+    answer(token, "c@example.org", "maybe")
+    answer(token)  # a phone number
+    mails(smtp)
+    change(tenant, id, message="Only the text")
+    assert not tenant.http.get(f"/api/invitations/{id}").json()["changed"]
+    change(tenant, id, place="Kothrud; Pune")
+    d = tenant.http.get(f"/api/invitations/{id}").json()
+    assert d["changed"] and d["reach"] == 2
+    key = uuid4().hex
+    assert news(tenant, id, key=key, message="New hall").json() == news(tenant, id, key=key, message="New hall").json() == {"queued": 2}
+    run_account(tenant.account)
+    got = mails(smtp)
+    assert sorted(m[0] for m in got) == ["a@example.org", "c@example.org"] and tenant.usage()["used"] == 4
+    assert all("New hall" in m[2] and "Kothrud" in m[2] and "SEQUENCE:" in m[3] and "Meera" not in m[2] + m[3] for m in got)
+    assert not tenant.http.get(f"/api/invitations/{id}").json()["changed"]
+    change(tenant, id, place="Baner")
+    assert news(tenant, id, smtp_account_id=None).json() == {"queued": 0} and not tenant.http.get(f"/api/invitations/{id}").json()["changed"]
+
+
+def test_cancelled_event(tenant, smtp):
+    id, token = create(tenant)
+    mail(tenant, id, "a@example.org")
+    run_account(tenant.account)
+    mail(tenant, id, "late@example.org")
+    mails(smtp)
+    assert news(tenant, id, "cancel", message="It rains").json() == {"queued": 1}
+    run_account(tenant.account)
+    (to, subject, body, ics), = mails(smtp)  # the invitation that was still waiting is not sent
+    assert to == "a@example.org" and "It rains" in body and "METHOD:CANCEL" in ics and tenant.usage()["held"] == 0
+    page = Client().get(f"/api/public/invitations/{token}").json()
+    assert page["cancelled"] and not page["open"] and answer(token).status_code == 409
+    assert mail(tenant, id, "b@example.org").status_code == 409 and news(tenant, id, "cancel").status_code == 409
+    assert change(tenant, id, place="x").status_code == 409
+
+
+def test_event_reminders_go_out_once(tenant, smtp):
+    from app.events import send_reminders
+    id, token = create(tenant, starts_at=(now() + timedelta(hours=23)).isoformat(), reminders=[60, 1440], remind_from=str(tenant.account))
+    mail(tenant, id, "a@example.org")
+    run_account(tenant.account)
+    mails(smtp)
+    assert send_reminders() == []  # the day before had passed when this was written
+    with system_session() as s:
+        s.query(Invitation).update({"starts_at": now() + timedelta(minutes=50)})
+        s.commit()
+    assert send_reminders() == [tenant.account] and send_reminders() == []
+    run_account(tenant.account)
+    assert [m[0] for m in mails(smtp)] == ["a@example.org"] and tenant.usage()["used"] == 2
+    # A later date brings the reminder back.
+    change(tenant, id, starts_at=(now() + timedelta(days=3)).isoformat())
+    with system_session() as s:
+        s.query(Invitation).update({"starts_at": now() + timedelta(minutes=50)})
+        s.commit()
+    assert send_reminders() == [tenant.account]
+    # It is not sent after the start.
+    with system_session() as s:
+        s.query(Invitation).update({"starts_at": now() - timedelta(minutes=1)})
+        s.commit()
+    run_account(tenant.account)
+    assert mails(smtp) == [] and tenant.usage()["held"] == 0
+
+
+def test_a_reminder_that_cannot_go_out_tells_the_host(tenant, smtp):
+    from app.events import send_reminders
+    id, _ = create(tenant, starts_at=(now() + timedelta(days=2)).isoformat(), reminders=[1440], remind_from=str(tenant.account))
+    mail(tenant, id, "a@example.org")
+    run_account(tenant.account)
+    tenant.http.delete(f"/api/smtp/{tenant.account}")
+    with system_session() as s:
+        s.query(Invitation).update({"starts_at": now() + timedelta(hours=5)})
+        s.commit()
+    assert send_reminders() == [] and send_reminders() == []
+    assert tenant.http.get(f"/api/invitations/{id}").json()["remind_problem"]
+
+
+def test_reminders_need_an_email_account(tenant):
+    r = tenant.http.post("/api/invitations", json={"key": uuid4().hex, "invitation": {
+        "title": "x", "starts_at": (now() + timedelta(days=9)).isoformat(), "place": "Pune", "reminders": [60]}})
+    assert r.status_code in (400, 404, 409, 422)

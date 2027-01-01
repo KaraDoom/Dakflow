@@ -94,7 +94,7 @@ def test_admin_turns_online_booking_off(tenant, admin):
     tenant.http.post("/api/services", json={"name": "Haircut", "minutes": 30})
     on = lambda: tenant.http.put("/api/calendar", json={"enabled": True, "smtp_account_id": str(tenant.account)}).status_code
     assert on() == 200
-    token = tenant.http.get("/api/calendar").json()["url"].split("/b/")[1]
+    token = tenant.http.get("/api/calendar").json()["url"].split("/book/")[1]
     admin.put(f"/api/admin/customers/{tenant.id}", json={"features": {"booking": False}})
     assert tenant.http.get(f"/api/public/booking/{token}").json()["open"] is False and on() == 409
     d = tenant.http.get("/api/calendar").json()

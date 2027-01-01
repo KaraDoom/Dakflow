@@ -16,6 +16,7 @@ celery.conf.update(
         "probes": {"task": "app.tasks.probes", "schedule": 60, "options": {"expires": 50}},
         "checks": {"task": "app.tasks.checks", "schedule": 600, "options": {"expires": 500}},
         "daily_limits": {"task": "app.tasks.daily_limits", "schedule": 3600, "options": {"expires": 3000}},
+        "events": {"task": "app.tasks.events", "schedule": 120, "options": {"expires": 100}},
         "warnings": {"task": "app.tasks.warnings", "schedule": 600, "options": {"expires": 500}},
     },
 )
@@ -51,6 +52,13 @@ def stuck():
     announce.mark_stuck()
     drop_late_reminders()
     drop_expired_proposals()
+
+
+@celery.task
+def events():
+    from .events import send_reminders
+    for account_id in send_reminders():
+        send_account.apply_async([str(account_id)], expires=60)
 
 
 @celery.task

@@ -49,7 +49,7 @@ const WORDS: Record<string, [string, string]> = {
   ok: ["Working", "good"], untested: ["Not tested", "warn"], off: ["Not connected", ""],
   pass: ["Passed", "good"], missing: ["Missing", "warn"], invalid: ["Failed", "bad"], unchecked: ["Not checked", ""], waiting: ["Checking", ""],
   warn: ["Warning", "warn"], new: ["New", "warn"], contacted: ["Contacted", ""], approved: ["Approved", "good"], rejected: ["Rejected", ""],
-  cancelled: ["Cancelled", ""], booked: ["Booked", "good"], confirmed: ["Confirmed by client", "good"], request: ["New time asked", "warn"],
+  cancelled: ["Cancelled", ""], booked: ["Booked", "good"], pending: ["Waiting for your yes", "warn"], confirmed: ["Confirmed by client", "good"], request: ["New time asked", "warn"],
   yes: ["Yes", "good"], no: ["No", ""], maybe: ["Maybe", "warn"],
   // Proposals. "accepted" above is about an email, so an accepted proposal has its own word.
   agreed: ["Accepted", "good"], declined: ["Declined", "bad"], expired: ["Expired", "warn"], replaced: ["Replaced", ""],

@@ -82,7 +82,7 @@ await me.goto(`${BASE}/app/invoices/upload`); await me.getByLabel("CSV file").se
 await me.getByRole("button", { name: "Check rows" }).waitFor(); await shot(me, "csv-map"); await me.getByRole("button", { name: "Check rows" }).click();
 await me.getByText("1 row needs fixing").waitFor(); await shot(me, "csv-preview");
 await me.getByRole("button", { name: "Create 12 drafts and skip 1" }).click(); await me.getByRole("button", { name: "Send 12 invoices" }).click();
-await me.getByRole("heading", { name: "Invoices queued" }).waitFor();
+await me.getByRole("heading", { name: "Invoices queued" }).waitFor({ timeout: 60000 }); // it makes 12 PDFs, about 1 second each
 check(await mail(`c11-${id}@example.org`, "INV-0013"), "all CSV invoices are sent");
 await me.goto(`${BASE}/app`); await me.getByText("987").waitFor(); await shot(me, "home-full");
 await me.goto(`${BASE}/app/invoices`); await me.getByText("INV-0013").waitFor(); await shot(me, "invoice-list");

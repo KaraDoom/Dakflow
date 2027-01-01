@@ -360,7 +360,7 @@ def test_booking_links_the_appointment(smtp):
     id = make(shop)
     token = out(shop, id)
     url = page(token).json()["booking"]
-    assert url == f"/b/{shop.link}?proposal={token}"
+    assert url == f"/book/{shop.link}?proposal={token}"
     about = Client().get(f"/api/public/booking/{shop.link}?proposal={token}").json()["proposal"]
     assert about == {"title": "New website", "client_name": "Ravi"}
     assert book(shop, token, day(3)).status_code == 200
@@ -383,7 +383,7 @@ def test_booking_hides_when_it_is_not_set_up(tenant, smtp, monkeypatch):
     calendar = {"enabled": True, "smtp_account_id": str(shop.account), "hours": ALWAYS}
     shop.http.put(f"/api/services/{shop.service}", json=service | {"active": False})
     assert page(token).json()["booking"] is None
-    shop.http.put(f"/api/services/{shop.service}", json=service)
+    shop.http.put(f"/api/services/{shop.service}", json=service | {"active": True})
     assert page(token).json()["booking"]
     monkeypatch.setattr(type(settings()), "captcha_ready", property(lambda _: False))
     assert page(token).json()["booking"] is None

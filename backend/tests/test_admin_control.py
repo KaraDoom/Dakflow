@@ -61,7 +61,7 @@ def test_booking_opens_once_the_admin_saves_the_keys(admin, tenant, cloudflare, 
     assert admin.put("/api/admin/services/booking", json=KEYS).status_code == 200
     assert booking(tenant).status_code == 200
     now = page()
-    assert now["open"] and Client().get(f"/api/public/booking/{now['url'].split('/b/')[1]}").json()["captcha_key"] == KEYS["turnstile_site_key"]
+    assert now["open"] and Client().get(f"/api/public/booking/{now['url'].split('/book/')[1]}").json()["captcha_key"] == KEYS["turnstile_site_key"]
     # Without a new secret the saved one stays. For another site key it must be typed again.
     assert admin.put("/api/admin/services/booking", json={**KEYS, "turnstile_secret_key": ""}).status_code == 200
     assert cloudflare[-1] == KEYS["turnstile_secret_key"]
@@ -124,7 +124,7 @@ def test_a_feature_that_is_off_is_refused_and_keeps_the_records(admin, tenant, s
     inv = tenant.invoice()
     tenant.http.post("/api/services", json={"name": "Haircut", "minutes": 30})
     booking(tenant)
-    token = tenant.http.get("/api/calendar").json()["url"].split("/b/")[1]
+    token = tenant.http.get("/api/calendar").json()["url"].split("/book/")[1]
     assert Client().get(f"/api/public/booking/{token}").json()["open"]
     turn = lambda **f: admin.put(f"/api/admin/customers/{tenant.id}", json={"features": f})
     assert turn(invoices=False, appointments=False).status_code == 200

@@ -6,6 +6,7 @@ from email import message_from_bytes, policy
 from email.header import decode_header, make_header
 from email.message import EmailMessage
 from email.utils import formataddr
+from html import unescape
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -36,6 +37,8 @@ def _check(raw: bytes):
         data = p.get_payload(decode=True)
         assert p.get("Content-Transfer-Encoding") != "base64" or not data.isascii()
         links[p.get_content_type()] = sorted(re.findall(r"https?://[^\s\"<>]+", data.decode()))
+        if p.get_content_subtype() == "html":
+            links["text/html"] = sorted(map(unescape, links["text/html"]))
         if p.get_filename():
             assert p.get_param("name") == p.get_filename()
     assert links["text/plain"] == links["text/html"]
@@ -80,6 +83,28 @@ def test_all_emails_with_accents_are_plain_ascii(tenant, smtp):
     assert ("Fermé lundi, à bientôt " * 4).strip() in [m["Subject"] for m in seen]
     ics = [p.get_content() for m in seen for p in m.walk() if p.get_content_type() == "text/calendar"]
     assert "Dégustation" in ics[0].replace("\r\n ", "").replace("\n ", "")
+
+
+def test_every_email_about_a_meeting_or_event_keeps_the_rules(tenant, smtp):
+    http, key = tenant.http, lambda: uuid4().hex
+    soon = lambda days: (datetime.now(ZoneInfo("UTC")) + timedelta(days=days)).replace(microsecond=0).isoformat()
+    service = http.post("/api/services", json={"name": "Café", "minutes": 30, "ways": [{"kind": "video", "link": "https://meet.example.com/a?b=1&c=2"}]}).json()["id"]
+    a = http.post("/api/appointments", json={"key": key(), "service_id": service, "start": soon(4), "smtp_account_id": str(tenant.account),
+                                             "client_name": "R", "client_email": "c@example.org", "guests": [{"email": "g@example.org"}]}).json()["id"]
+    i = http.post("/api/invitations", json={"key": key(), "invitation": {"title": "Fête", "starts_at": soon(9), "ends_at": soon(10), "mode": "both", "place": "Pune",
+                                                                         "link": "https://meet.example.com/party", "reply_by": soon(8)}}).json()["id"]
+    assert http.post(f"/api/invitations/{i}/send", json={"key": key(), "smtp_account_id": str(tenant.account), "emails": "e@example.org"}).status_code == 200
+    run_account(tenant.account)
+    assert http.post(f"/api/appointments/{a}/move", json={"start": soon(5), "message": "Désolé"}).status_code == 200
+    assert http.post(f"/api/invitations/{i}/news", json={"key": key(), "smtp_account_id": str(tenant.account), "message": "New hall"}).status_code == 200
+    run_account(tenant.account)
+    assert http.post(f"/api/appointments/{a}/cancel", json={}).status_code == 200
+    assert http.post(f"/api/invitations/{i}/cancel", json={"key": key(), "smtp_account_id": str(tenant.account)}).status_code == 200
+    run_account(tenant.account)
+    seen = [_check(x[1]) for x in smtp.messages]
+    assert len(seen) == 9
+    page = next(m for m in seen if m["Subject"].startswith("Your appointment with") and "is confirmed" in m["Subject"]).get_body(("html",)).get_content()
+    assert '<a href="https://meet.example.com/a?b=1&amp;c=2"' in page
 
 
 def test_appointment_is_a_correct_meeting_request(tenant, smtp):

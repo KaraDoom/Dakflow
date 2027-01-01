@@ -389,6 +389,7 @@ class Send(Base):
     invitation_id: Mapped[UUID | None]
     proposal_version_id: Mapped[UUID | None]
     mailing_id: Mapped[UUID | None]
+    remind_minutes: Mapped[int | None]  # for a reminder: how long before the appointment
     message: Mapped[str] = mapped_column(default="")  # what the business wrote above the button of a proposal email
     attach_pdf: Mapped[bool] = mapped_column(default=False)
     to_email: Mapped[str]
@@ -415,14 +416,15 @@ class Send(Base):
         ForeignKeyConstraint(["business_id", "proposal_version_id"], ["proposal_versions.business_id", "proposal_versions.id"]),
         ForeignKeyConstraint(["business_id", "mailing_id"], ["mailings.business_id", "mailings.id"]),
         CheckConstraint("status in ('queued','sending','accepted','failed','unknown','cancelled')", name="sends_status"),
-        CheckConstraint("kind in ('invoice','booking','change','cancel','reminder','kept','invitation','proposal','mailing')", name="sends_kind"),
+        CheckConstraint("kind in ('invoice','booking','asked','declined','change','cancel','reminder','kept','invitation','event_remind',"
+                        "'event_change','event_cancel','event_place','proposal','mailing','meet')", name="sends_kind"),
         CheckConstraint("num_nonnulls(invoice_id, appointment_id, invitation_id, proposal_version_id, mailing_id) = 1 "
                         "AND (invoice_id IS NULL) = (file_id IS NULL)", name="sends_subject"),
-        # One reminder per appointment, and one open invitation per guest.
-        Index("sends_one_reminder", "appointment_id", unique=True,
+        # Each person gets each reminder of an appointment once, and has one open invitation.
+        Index("sends_one_reminder", "appointment_id", "to_email", "remind_minutes", unique=True,
               postgresql_where=text("kind = 'reminder' and status <> 'cancelled'")),
         Index("sends_one_invitation", "invitation_id", "to_email", unique=True,
-              postgresql_where=text("status in ('queued','sending','unknown','accepted') and bounced_at is null")),
+              postgresql_where=text("kind = 'invitation' and status in ('queued','sending','unknown','accepted') and bounced_at is null")),
         Index("sends_one_mailing", "mailing_id", "to_email", unique=True,
               postgresql_where=text("status in ('queued','sending','unknown','accepted') and bounced_at is null")),
         # An invoice cannot be queued twice at once, even from two browser tabs.
@@ -447,6 +449,13 @@ class Calendar(Base):
     # Seven lists, Monday first, each with [from, to] pairs such as ["10:00", "18:00"].
     hours: Mapped[list]
     taken_down_at: Mapped[datetime | None]
+    # The booking page. The slug is the readable name in its address.
+    slug: Mapped[str] = mapped_column(unique=True)
+    title: Mapped[str] = mapped_column(default="")
+    intro: Mapped[str] = mapped_column(default="")
+    color: Mapped[str] = mapped_column(String(7), default="")
+    photo: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    notify: Mapped[bool] = mapped_column(default=True)  # email the business when a client books, moves or cancels
     business: Mapped[Business] = relationship(viewonly=True)
 
     @property
@@ -459,14 +468,35 @@ class Calendar(Base):
 
 
 class Service(Base):
+    """What clients can book. The screens call it a meeting type."""
     __tablename__ = "services"
     id: Mapped[UUID] = pk()
     business_id: Mapped[UUID] = biz_fk()
     name: Mapped[str]
     minutes: Mapped[int]
     active: Mapped[bool] = mapped_column(default=True)
+    slug: Mapped[str]
+    description: Mapped[str] = mapped_column(default="")
+    # How to meet, in the order clients see them. See Way in scheduling.py.
+    ways: Mapped[list] = mapped_column(default=lambda: [{"kind": "in_person"}])
+    price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    show_payment: Mapped[bool] = mapped_column(default=False)
+    listed: Mapped[bool] = mapped_column(default=True)  # on the booking page; otherwise only with its own link
+    # Empty means the usual: the hours of the calendar, and the limits in plans.json.
+    hours: Mapped[list | None] = mapped_column(JSONB(none_as_null=True))
+    step_minutes: Mapped[int | None]
+    notice_minutes: Mapped[int | None]
+    days_ahead: Mapped[int | None]
+    per_day: Mapped[int | None]
+    gap_minutes: Mapped[int] = mapped_column(default=0)
+    needs_approval: Mapped[bool] = mapped_column(default=False)
+    client_moves: Mapped[bool] = mapped_column(default=False)  # without waiting for the business
+    change_minutes: Mapped[int] = mapped_column(default=0)  # how long before the start clients can still change it
+    questions: Mapped[list] = mapped_column(default=list)
+    reminders: Mapped[list] = mapped_column(default=lambda: [1440])
+    after_url: Mapped[str] = mapped_column(default="")
     created_at: Mapped[datetime] = now_col()
-    __table_args__ = (UniqueConstraint("business_id", "id"), CheckConstraint("minutes between 5 and 720"))
+    __table_args__ = (UniqueConstraint("business_id", "id"), UniqueConstraint("business_id", "slug"), CheckConstraint("minutes between 5 and 720"))
 
 
 class BlockedDate(Base):
@@ -474,6 +504,7 @@ class BlockedDate(Base):
     business_id: Mapped[UUID] = mapped_column(ForeignKey("businesses.id"), primary_key=True)
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     note: Mapped[str] = mapped_column(default="")
+    hours: Mapped[list] = mapped_column(default=list, server_default="[]")  # special hours for this day; none means closed
 
 
 class Appointment(Base):
@@ -493,6 +524,14 @@ class Appointment(Base):
     requested_start: Mapped[datetime | None]
     sequence: Mapped[int] = mapped_column(default=0)
     email_problem: Mapped[str] = mapped_column(default="")
+    way: Mapped[dict] = mapped_column(default=lambda: {"kind": "in_person"})  # how to meet, as it was when booked
+    guests: Mapped[list] = mapped_column(default=list)  # more people, added by the business: name and email
+    answers: Mapped[list] = mapped_column(default=list)
+    client_zone: Mapped[str] = mapped_column(default="")
+    price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    currency: Mapped[str] = mapped_column(String(3), default="INR")
+    reminders: Mapped[list] = mapped_column(default=lambda: [1440])
+    message: Mapped[str] = mapped_column(default="")  # what the business wrote about its last change
     proposal_id: Mapped[UUID | None]  # booked with the button on this proposal
     public_token: Mapped[str] = mapped_column(unique=True)
     taken_down_at: Mapped[datetime | None]
@@ -502,7 +541,7 @@ class Appointment(Base):
         ForeignKeyConstraint(["business_id", "proposal_id"], ["proposals.business_id", "proposals.id"]),
         Index("appointments_proposal", "proposal_id"),
         ForeignKeyConstraint(["business_id", "service_id"], ["services.business_id", "services.id"]),
-        CheckConstraint("status in ('booked','confirmed','cancelled')"),
+        CheckConstraint("status in ('pending','booked','confirmed','cancelled')"),
         CheckConstraint("source in ('link','form','csv')"),
         CheckConstraint("ends_at > starts_at"),
         # The database itself refuses two appointments at the same time in one calendar.
@@ -519,14 +558,33 @@ class Invitation(Base):
     starts_at: Mapped[datetime]
     # The zone it was made in. A later change in Settings does not change what guests see.
     timezone: Mapped[str] = mapped_column(default="Asia/Kolkata", server_default="Asia/Kolkata")
+    ends_at: Mapped[datetime | None]
+    mode: Mapped[str] = mapped_column(String(9), default="in_person")
     place: Mapped[str]
+    link: Mapped[str] = mapped_column(default="")  # only for guests who say yes or maybe, and in emails to them
+    phone: Mapped[str] = mapped_column(default="")
     message: Mapped[str] = mapped_column(default="")
+    reply_by: Mapped[datetime | None]
+    capacity: Mapped[int | None]
+    waiting_list: Mapped[bool] = mapped_column(default=False)
+    questions: Mapped[list] = mapped_column(default=list)
+    color: Mapped[str] = mapped_column(String(7), default="")
+    layout: Mapped[str] = mapped_column(String(7), default="classic")
+    reminders: Mapped[list] = mapped_column(default=list)  # minutes before the start
+    reminded: Mapped[list] = mapped_column(default=list)
+    remind_from: Mapped[UUID | None]  # the email account for the reminders
+    remind_problem: Mapped[str] = mapped_column(default="")
+    sequence: Mapped[int] = mapped_column(default=0)
+    changed: Mapped[bool] = mapped_column(default=False)  # the guests were not told yet
+    cancelled_at: Mapped[datetime | None]
     image: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     rsvp_open: Mapped[bool] = mapped_column(default=True)
     public_token: Mapped[str] = mapped_column(unique=True)
     taken_down_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = now_col()
-    __table_args__ = (UniqueConstraint("business_id", "id"),)
+    __table_args__ = (UniqueConstraint("business_id", "id"), CheckConstraint("mode in ('in_person','video','phone','both')"),
+                      CheckConstraint("layout in ('classic','side','bold')"), CheckConstraint("ends_at > starts_at"),
+                      ForeignKeyConstraint(["business_id", "remind_from"], ["smtp_accounts.business_id", "smtp_accounts.id"]))
 
 
 class Mailing(Base):
@@ -536,6 +594,7 @@ class Mailing(Base):
     business_id: Mapped[UUID] = biz_fk()
     subject: Mapped[str]
     body: Mapped[str]
+    url: Mapped[str] = mapped_column(default="")  # the button, only in an invitation to book a meeting
     created_at: Mapped[datetime] = now_col()
     __table_args__ = (UniqueConstraint("business_id", "id"),)
 
@@ -549,6 +608,8 @@ class Rsvp(Base):
     contact: Mapped[str]
     answer: Mapped[str] = mapped_column(String(5))
     guests: Mapped[int]
+    waiting: Mapped[bool] = mapped_column(default=False)  # yes, but the event was full
+    answers: Mapped[list] = mapped_column(default=list)
     updated_at: Mapped[datetime] = now_col()
     __table_args__ = (
         ForeignKeyConstraint(["business_id", "invitation_id"], ["invitations.business_id", "invitations.id"], ondelete="CASCADE"),

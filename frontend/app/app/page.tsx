@@ -15,7 +15,7 @@ export default function Home() {
       const steps = [
         [d.smtp_ready, "Connect your email account and test it, so you can send", d.smtp_count ? "/app/email-accounts" : "/app/email-accounts/new", d.smtp_count ? "Test account" : "Connect email"],
         [d.details_ready, "Add your address and how clients can pay you", "/app/settings", "Open settings"],
-        ...(has("appointments") ? [[d.has_services, "Add a service and your working hours, to take appointments", "/app/appointments/settings", "Booking settings"] as const] : []),
+        ...(has("appointments") ? [[d.has_services, "Add a meeting type and your working hours, to take appointments", "/app/appointments/settings", "Booking settings"] as const] : []),
         ...(invoices ? [[!!Object.keys(d.counts).length, "Create your first invoice", "/app/invoices/new", "Create invoice"] as const] : []),
       ] as const;
       const go = (href: string, text: string) => <Link className="btn" href={href}>{text}</Link>, one = (n: number, single: string, many: string) => n === 1 ? `1 ${single}` : `${count(n)} ${many}`;
@@ -25,7 +25,7 @@ export default function Home() {
         ...(d.smtp_problem ? [{ key: "smtp", text: `The email account “${d.smtp_problem}” stopped working, so its emails are waiting`, action: go("/app/email-accounts", "Fix it") }] : []),
         ...d.held.map((h: any, n: number) => ({ key: `held${n}`, text: one(h.count, "email is waiting", "emails are waiting"), sub: holdText(h).replace("It goes", h.count === 1 ? "It goes" : "They go"), action: go("/app/emails?status=queued", "See emails") })),
         ...(d.paused_batches ? [{ key: "paused", text: "A group of emails is paused because too many bounced. We will check it with you", action: go("/app/emails", "See emails") }] : []),
-        ...(d.time_requests ? [{ key: "times", text: one(d.time_requests, "client asks for a new appointment time", "clients ask for a new appointment time"), action: go("/app/appointments?view=requests", "Answer") }] : []),
+        ...(d.time_requests ? [{ key: "times", text: one(d.time_requests, "client waits for your answer about an appointment", "clients wait for your answer about appointments"), action: go("/app/appointments?view=requests", "Answer") }] : []),
         ...(d.unclear ? [{ key: "unclear", text: one(d.unclear, "email may not have been sent", "emails may not have been sent"), action: go("/app/emails?status=unknown", "Check") }] : []),
         ...(d.counts.failed ? [{ key: "failed", text: one(d.counts.failed, "invoice was not sent", "invoices were not sent"), action: go("/app/invoices?status=failed", "See why") }] : []),
       ];

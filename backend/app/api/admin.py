@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
-from .. import activity, announce, invoicing, ledger, pace, prices, sender, services, sysmail
+from .. import activity, announce, invoicing, ledger, pace, prices, scheduling, sender, services, sysmail
 from ..config import plans, settings
 from ..errors import Problem
 from ..invoicing import Email
@@ -494,7 +494,7 @@ def _booking(s, b: Business) -> dict:
     missing = [what for what, wrong in (
         ("keys", not services.live().captcha_ready), ("off", "appointments" in b.features_off), ("booking_off", "booking" in b.features_off), ("suspended", b.status != "active"),
         ("taken_down", bool(c and c.taken_down_at)), ("service", not services_ready), ("customer", not (c and c.enabled))) if wrong]
-    return {"open": not missing, "missing": missing, "url": f"{settings().public_url}/b/{c.public_token}" if c and not missing else None}
+    return {"open": not missing, "missing": missing, "url": scheduling.page_url(c) if c and not missing else None}
 
 
 @router.get("/customers/{id}")

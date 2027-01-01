@@ -41,7 +41,7 @@ def allowed(business: Business, people: int) -> None:
 def queue(s, business_id: UUID, account_id: UUID, wanted: list[str], kind: str, column, id: UUID, what: str) -> dict:
     """Each address gets the same thing once. The business must be locked."""
     have = set(s.scalars(select(Send.to_email).where(
-        column == id, Send.to_email.in_(wanted), Send.status.not_in(["failed", "cancelled"]), Send.bounced_at.is_(None))))
+        column == id, Send.kind.in_([kind, "meet"]), Send.to_email.in_(wanted), Send.status.not_in(["failed", "cancelled"]), Send.bounced_at.is_(None))))
     blocked = sender.blocked_emails(s, business_id, wanted)
     emails = [e for e in wanted if e not in have and e not in blocked]
     if not emails:

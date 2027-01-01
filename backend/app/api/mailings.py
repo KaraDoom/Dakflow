@@ -40,7 +40,7 @@ def _counts(s, ids) -> dict:
 
 @router.get("/mailings")
 def mailings(s: TenantDb, p: int = 1):
-    rows, more = page(s, select(Mailing).order_by(Mailing.created_at.desc()), p)
+    rows, more = page(s, select(Mailing).where(Mailing.url == "").order_by(Mailing.created_at.desc()), p)
     counts = _counts(s, [m.id for m, in rows])
     return {"more": more, "rows": [{"id": m.id, "subject": m.subject, "at": m.created_at, "counts": counts[m.id]} for m, in rows]}
 

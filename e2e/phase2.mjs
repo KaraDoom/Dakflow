@@ -1,6 +1,6 @@
 // Appointments and invitations in a real browser. Run after phase1.mjs, which creates the customer it signs in as.
 import { readFileSync } from "node:fs";
-import { BASE, PASSWORD, check, mail, mails, shot, start } from "./lib.mjs";
+import { BASE, PASSWORD, check, mail, mails, pickDay, shot, start } from "./lib.mjs";
 
 const { browser, open, problems } = await start();
 const { owner } = JSON.parse(readFileSync("/tmp/clivoy-e2e.json", "utf8"));
@@ -14,21 +14,21 @@ await me.getByRole("heading", { name: "Home" }).waitFor();
 // Booking settings
 await me.goto(`${BASE}/app/appointments`); await me.getByText("No appointments coming up").waitFor(); await shot(me, "appointments-empty");
 await me.getByRole("link", { name: "Set up bookings" }).click();
-await me.getByLabel("Service name").fill("Menu tasting"); await me.getByLabel("Length in minutes").fill("60"); await me.getByRole("button", { name: "Add service" }).click();
-await me.getByText("1 hour", { exact: true }).waitFor();
-await me.getByLabel("Sunday", { exact: true }).check();
+await me.getByRole("link", { name: "Add meeting type" }).click();
+await me.getByLabel("Name", { exact: true }).fill("Menu tasting"); await me.getByLabel("Length").selectOption("60"); await me.getByLabel("Phone call").uncheck(); await me.getByLabel("In person").check();
+await me.getByRole("button", { name: "Add meeting type" }).click(); await me.getByText("1 hour, In person").waitFor();
+await me.getByRole("link", { name: "Working hours" }).click(); await me.getByLabel("Sunday", { exact: true }).check();
 await me.getByRole("button", { name: "Save working hours" }).click(); await me.getByText("Working hours saved.").waitFor();
-await me.getByLabel("Let clients book with my link").check(); await me.getByRole("button", { name: "Save online booking" }).click();
-await me.getByRole("heading", { name: "Your booking link" }).waitFor();
-await me.getByLabel("First day").fill(day(5)); await me.getByLabel("Reason").fill("Holiday"); await me.getByRole("button", { name: "Block these days" }).click();
-await me.getByRole("button", { name: "Open again" }).waitFor(); await shot(me, "booking-settings");
-const link = await me.locator('a[href*="/b/"]').first().getAttribute("href");
+await me.getByLabel("First day").fill(day(5)); await me.getByLabel("Reason").fill("Holiday"); await me.getByRole("button", { name: "Save these days" }).click();
+await me.getByRole("button", { name: "Use normal hours" }).waitFor(); await shot(me, "booking-hours");
+await me.getByRole("link", { name: "Booking page" }).click(); await me.getByLabel("Let clients book with my link").check(); await me.getByRole("button", { name: "Save online booking" }).click();
+await me.getByRole("heading", { name: "Your booking link" }).waitFor(); await shot(me, "booking-settings");
+const link = await me.locator('a[href*="/book/"]').first().getAttribute("href");
 
 // A visitor books on a phone
 const phone = await open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-await phone.goto(link); await phone.locator(".slot input[type=radio][value]").first().waitFor({ state: "attached" });
-await phone.locator(".day:not([disabled])").nth(2).click(); await shot(phone, "booking-phone");
-await phone.locator(".slots").last().getByText("11:00 am", { exact: true }).click();
+await phone.goto(link); await pickDay(phone, 2); await shot(phone, "booking-phone");
+await phone.locator(".slots").last().getByText("11:00 am", { exact: true }).click(); await phone.getByRole("button", { name: "Continue with 11:00 am" }).click();
 await phone.getByRole("button", { name: "Book this time" }).click(); await phone.getByText("Client name is empty.").first().waitFor();
 await phone.getByLabel("Your name").fill("Farah <b>Khan</b>"); await phone.getByLabel("Your email").fill(visitorEmail); await phone.getByLabel("Your phone").fill("9876543210"); await shot(phone, "booking-details-phone");
 await phone.getByRole("button", { name: "Book this time" }).dblclick(); await phone.getByRole("heading", { name: "You are booked" }).waitFor(); await shot(phone, "booking-done-phone");
@@ -39,14 +39,14 @@ check(await mails(visitorEmail) === 1, "a double tap books once");
 
 // The client's page, opened from the email
 await phone.goto(confirmation.Text.match(/http\S+\/a\/\S+/)[0]); await phone.getByRole("button", { name: "Confirm I am coming" }).click(); await phone.getByText("knows that you are coming").waitFor(); await shot(phone, "appointment-phone");
-await phone.getByRole("button", { name: "Ask for a new time" }).click(); await phone.locator(".day:not([disabled])").nth(3).click(); await phone.getByText("2:00 pm", { exact: true }).click(); await phone.getByRole("button", { name: "Ask for this time" }).click();
+await phone.getByRole("button", { name: "Ask for a new time" }).click(); await pickDay(phone, 3); await phone.getByText("2:00 pm", { exact: true }).click(); await phone.getByRole("button", { name: "Ask for this time" }).click();
 await phone.getByText("You asked to move to").waitFor(); await shot(phone, "appointment-asked-phone");
 
 // The business answers
-await me.goto(`${BASE}/app`); await me.getByText("1 client asks for a new appointment time").waitFor(); await shot(me, "home-with-request");
+await me.goto(`${BASE}/app`); await me.getByText("1 client waits for your answer about an appointment").waitFor(); await shot(me, "home-with-request");
 await me.getByRole("link", { name: "Answer" }).click(); await me.locator("tbody a").first().click();
 await me.getByRole("button", { name: "Accept new time" }).waitFor(); await shot(me, "appointment-request"); await me.getByRole("button", { name: "Accept new time" }).click();
-check(await mail(visitorEmail, "has a new time"), "the client is told about the new time");
+check(await mail(visitorEmail, "has changed"), "the client is told about the new time");
 await me.getByText("Goes out on").waitFor(); await shot(me, "appointment"); check(true, "the reminder waits for its time");
 
 // The form, with a clash
@@ -73,7 +73,7 @@ await me.goto(`${BASE}/app/appointments?view=cancelled`); await me.getByText("Fa
 await me.goto(`${BASE}/app/invitations`); await me.getByText("No invitations yet").waitFor(); await me.getByRole("link", { name: "Create invitation" }).click();
 await me.getByLabel("Title").fill("Our new kitchen opens"); await me.getByLabel("Date").fill(day(20)); await me.getByLabel("Start time").fill("18:30"); await me.getByLabel("Place").fill("12 MG Road\nPune"); await me.getByLabel("Message").fill("Come and taste the new menu with us.");
 const picture = Buffer.from((await me.evaluate(() => { const c = document.createElement("canvas"); c.width = 1200; c.height = 700; const x = c.getContext("2d"); x.fillStyle = "#c8694a"; x.fillRect(0, 0, 1200, 700); x.fillStyle = "#f3e7da"; x.beginPath(); x.arc(600, 380, 230, 0, 7); x.fill(); return c.toDataURL("image/jpeg"); })).split(",")[1], "base64");
-await me.getByLabel("Picture").setInputFiles({ name: "p.jpg", mimeType: "image/jpeg", buffer: picture }); await me.locator(".card__img").waitFor(); await shot(me, "invitation-form");
+await me.getByLabel("Picture (optional)").setInputFiles({ name: "p.jpg", mimeType: "image/jpeg", buffer: picture }); await me.locator(".card__img").waitFor(); await shot(me, "invitation-form");
 await me.getByRole("button", { name: "Create invitation" }).click(); await me.getByRole("heading", { name: "Share the link" }).waitFor();
 const wa = new URL(await me.getByRole("link", { name: "WhatsApp" }).getAttribute("href")); check(wa.hostname === "wa.me", "WhatsApp is a plain share link");
 const page = wa.searchParams.get("text").match(/http\S+/)[0];
@@ -91,7 +91,7 @@ await me.goBack(); await me.getByRole("button", { name: "Close replies" }).click
 await guest.getByRole("link", { name: "Report abuse" }).click(); await guest.waitForURL(/report/); check(await guest.getByLabel("Address of the page").inputValue() === page, "report abuse knows the page");
 await me.goto(`${BASE}/app/emails`); await me.getByText("Reminder: Menu tasting").first().waitFor(); await shot(me, "emails-all-kinds");
 await me.setViewportSize({ width: 390, height: 844 });
-for (const p of ["appointments", "appointments/settings", "appointments/new", "invitations", "invitations/new"]) { await me.goto(`${BASE}/app/${p}`); await me.waitForLoadState("networkidle"); await shot(me, `${p.replace("/", "-")}-phone`); }
-const wide = await open(); await wide.goto(link); await wide.locator(".day").first().waitFor(); await shot(wide, "booking");
+for (const p of ["appointments", "appointments/settings", "appointments/settings/hours", "appointments/settings/online", "appointments/types/new", "appointments/calendar", "appointments/new", "invitations", "invitations/new"]) { await me.goto(`${BASE}/app/${p}`); await me.waitForLoadState("networkidle"); await shot(me, `${p.replaceAll("/", "-")}-phone`); }
+const wide = await open(); await wide.goto(link); await wide.locator(".date").first().waitFor(); await shot(wide, "booking");
 check(problems.length === 0, `no errors in the browser ${problems.join("\n")}`);
 await browser.close();
