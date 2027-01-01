@@ -124,7 +124,13 @@ On the customer's page:
 - Turn proposals, invoices, appointments and invitations on or off. Off means that the customer cannot create, change or send them. Records, pages that clients already have, and emails that already wait stay as they are. The booking page closes when appointments are off.
 - **Open their account** to work in it as the customer does: change or test the email account, switch on booking, or send an invoice. It ends after 2 hours, or with **Back to admin**. Each opening is in the activity log.
 
-**Write email** sends one email from Clivoy's own address. It is not counted in any customer's plan.
+**Write email** sends one email from Clivoy's own address. It is not counted in any customer's plan. It can also go to all active customers at once:
+
+- **A notice about the service** goes to everyone. **News or an offer** leaves out the customers who stopped your news, and has a link to stop it.
+- Each customer gets their own email, about 6 a minute. If your mail server refuses to go on, for example because of its hourly limit, the rest waits until you press **Continue**.
+- An email with an unclear result is never sent again, so nobody gets it twice.
+
+**Prices** changes the plan prices, the emails in each plan, extra emails, the set-up price and the yearly discount. They show on the site at once. Plans that are already paid stay as they are.
 
 ### Looking after it
 
@@ -144,7 +150,7 @@ Make a backup every day and keep it on another machine. `docker compose down -v`
 - Read the terms, privacy and refund pages. Ask a lawyer to check them, because the law differs by country.
 - The privacy policy says that people can ask you to delete their details. For one of your own customers, open the customer in the admin panel and press **Delete customer**. Only the name and the payments stay. Backups keep the old data until you delete them too.
 - Send yourself one real invoice through a real email account, and open it in Gmail.
-- Prices are in US dollars. Prices and limits are in `backend/settings/plans.json`, with a copy in `frontend/plans.json`. Change both, then run the update command again.
+- Prices are in US dollars. Change them in the admin panel under **Prices**. The first prices and all limits are in `backend/settings/plans.json`, with a copy in `frontend/plans.json`. To change those, edit both files and run the update command again. A website without the app (part 1) always shows the prices in the file.
 
 ### Your company details
 
@@ -213,7 +219,7 @@ cd backend && python3.12 -m venv .venv && . .venv/bin/activate && pip install -r
 Browser tests need Playwright and a fresh test copy (part 2, with the admin's password link still unused):
 
 ```
-SMTP_HOST=mailpit node e2e/phase1.mjs && SMTP_HOST=mailpit node e2e/phase2.mjs && node e2e/proposals.mjs && node e2e/tax.mjs && SMTP_HOST=mailpit node e2e/timezones.mjs && SMTP_HOST=mailpit node e2e/admin.mjs && SMTP_HOST=mailpit node e2e/bulk.mjs && node e2e/screens.mjs
+SMTP_HOST=mailpit node e2e/phase1.mjs && SMTP_HOST=mailpit node e2e/phase2.mjs && node e2e/proposals.mjs && node e2e/tax.mjs && SMTP_HOST=mailpit node e2e/timezones.mjs && SMTP_HOST=mailpit node e2e/admin.mjs && SMTP_HOST=mailpit node e2e/everyone.mjs && SMTP_HOST=mailpit node e2e/bulk.mjs && node e2e/screens.mjs
 ```
 
 `e2e/mailaccounts.mjs` checks the email account form and a bounced address. It needs the backend’s Python packages and settings in the same shell. Run it after `phase2.mjs`.

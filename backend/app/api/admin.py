@@ -7,13 +7,14 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
 
-from .. import activity, invoicing, ledger, pace, scheduling, sender, services, sysmail
-from ..config import plan, plans, settings
+from .. import activity, announce, invoicing, ledger, pace, prices, scheduling, sender, services, sysmail
+from ..config import plans, settings
 from ..errors import Problem
 from ..invoicing import Email
-from ..models import (AbuseReport, Activity, Application, AuthToken, Batch, Business, Calendar, CompanyDetails, Control, LoginSession, Payment, Send,
-                      Service, SmtpAccount, Subscription, User)
+from ..models import (AbuseReport, Activity, Announcement, AnnouncementSend, Application, AuthToken, Batch, Business, Calendar, CompanyDetails,
+                      Control, LoginSession, Payment, PriceSettings, Send, Service, SmtpAccount, Subscription, User)
 from ..sender import sent_today
 from ..timeutil import day_start, now, today
 from .auth import send_password_link
@@ -36,6 +37,7 @@ def dashboard(s: AdminDb):
         "accepted_today": count(Send, Send.status == "accepted", Send.finished_at >= day_start()),
         "waiting": count(Send, Send.status == "queued"),
         "unknown": count(Send, Send.status == "unknown"),
+        "paused_announcements": count(Announcement, Announcement.paused_reason != ""),
         "paused_batches": count(Batch, Batch.paused_reason != ""),
         "failed_accounts": count(SmtpAccount, SmtpAccount.status == "failed", SmtpAccount.deleted_at.is_(None)),
         "check_inbox_ready": c.check_inbox_ready or not c.sender_checks,
@@ -147,6 +149,134 @@ def write_email(data: Letter, s: AdminDb, admin_id: AdminId):
     return {"ok": True}
 
 
+# --- One email to all customers --------------------------------------------------------------
+
+class AnnouncementIn(Trimmed):
+    id: UUID  # made by the browser, so that a second click does not send it twice
+    subject: str = Field(min_length=1, max_length=200)
+    message: str = Field(min_length=1, max_length=5000)
+    news: bool
+
+
+def _counts(s, ids: list[UUID]) -> dict[UUID, dict]:
+    """For each one: accepted, waiting, failed, unknown, left_out."""
+    words = {"queued": "waiting", "sending": "waiting", "skipped": "left_out", "cancelled": "left_out"}
+    result = {id: dict.fromkeys(("accepted", "waiting", "failed", "unknown", "left_out"), 0) for id in ids}
+    for id, status, n in s.execute(select(AnnouncementSend.announcement_id, AnnouncementSend.status, func.count())
+                                   .where(AnnouncementSend.announcement_id.in_(ids)).group_by(AnnouncementSend.announcement_id, AnnouncementSend.status)):
+        result[id][words.get(status, status)] += n
+    return result
+
+
+def _announcement(a: Announcement, counts: dict) -> dict:
+    return {"id": a.id, "subject": a.subject, "message": a.message, "news": a.news, "paused": a.paused_reason, "at": a.created_at, "counts": counts}
+
+
+@router.get("/announcements")
+def announcements(s: AdminDb, p: int = 1):
+    rows, more = page(s, select(Announcement).order_by(Announcement.created_at.desc()), p)
+    counts = _counts(s, [a.id for a, in rows])
+    return {"rows": [_announcement(a, counts[a.id]) for a, in rows], "more": more,
+            "customers": announce.size(s, False), "news_readers": announce.size(s, True)}
+
+
+@router.post("/announcements")
+def announce_to_all(data: AnnouncementIn, s: AdminDb, admin_id: AdminId):
+    """It goes out one by one in the background. See announce.py."""
+    rate_limit("announce", str(admin_id), 10, 3600)
+    if s.scalar(insert(Announcement).values(**data.model_dump()).on_conflict_do_nothing().returning(Announcement.id)):
+        people = s.execute(announce.audience(data.news).order_by(User.created_at)).all()
+        if not people:
+            raise Problem("There is no active customer to send this to.", 409)
+        s.execute(insert(AnnouncementSend), [{"announcement_id": data.id, "user_id": id, "to_email": email} for id, email in people])
+        activity.record(s, "admin", "Email to all customers", f"{len(people)}: {data.subject}")
+        s.commit()
+    return {"id": data.id}
+
+
+@router.get("/announcements/{id}")
+def announcement(id: UUID, s: AdminDb):
+    a = find(s, Announcement, id)
+    rows = s.execute(select(AnnouncementSend, Business.id, Business.name).join(User, User.id == AnnouncementSend.user_id)
+                     .join(Business, Business.id == User.business_id).where(AnnouncementSend.announcement_id == id).order_by(Business.name)).all()
+    return _announcement(a, _counts(s, [id])[id]) | {"sends": [
+        {"id": x.id, "to": x.to_email, "status": x.status, "detail": x.detail, "at": x.at, "business_id": b, "business": name} for x, b, name in rows]}
+
+
+class Next(BaseModel):
+    do: Literal["continue", "retry", "stop"]
+
+
+@router.post("/announcements/{id}/next")
+def change_announcement(id: UUID, data: Next, s: AdminDb):
+    """Go on after a pause, try the refused ones again, or stop the ones that still wait."""
+    a = find(s, Announcement, id)
+    a.paused_reason = ""
+    if data.do != "continue":
+        old, new = ("failed", "queued") if data.do == "retry" else ("queued", "cancelled")
+        s.execute(update(AnnouncementSend).where(AnnouncementSend.announcement_id == id, AnnouncementSend.status == old).values(status=new, detail=""))
+    words = {"continue": "continued", "retry": "tried again", "stop": "stopped"}[data.do]
+    activity.record(s, "admin", f"Email to all customers {words}", a.subject)
+    s.commit()
+    return {"ok": True}
+
+
+# --- Prices -------------------------------------------------------------------------------
+
+Price = Annotated[Decimal, Field(ge=0, le=100_000, decimal_places=2)]
+Emails = Annotated[int, Field(ge=1, le=1_000_000)]
+
+
+class PlanPrice(BaseModel):
+    monthly_price: Price
+    monthly_emails: Emails
+
+
+class ExtraPrice(BaseModel):
+    price: Price
+    emails: Emails
+
+
+class PricesIn(BaseModel):
+    plans: dict[str, PlanPrice]
+    extra: ExtraPrice
+    smtp_setup_price: Price
+    yearly_months_charged: int = Field(ge=1, le=12)
+
+
+@router.get("/prices")
+def get_prices(s: AdminDb):
+    row, now_ = s.get(PriceSettings, 1), prices.current(s)
+    return {k: now_[k] for k in ("plans", "extra", "smtp_setup_price", "yearly_months_charged")} | {"changed": bool(row and row.changes)}
+
+
+def _save_prices(s, changes: dict, detail: str) -> dict:
+    s.merge(PriceSettings(id=1, changes=changes))
+    activity.record(s, "admin", "Prices changed", detail)
+    s.commit()
+    return get_prices(s)
+
+
+@router.put("/prices")
+def save_prices(data: PricesIn, s: AdminDb):
+    """For payments from now on. Running plans keep the emails they were sold with."""
+    names = {p["code"]: p["name"] for p in plans()["plans"]}
+    if set(data.plans) != set(names):
+        raise Problem("The plans changed. Open this page again.", 409)
+    money = lambda v: f"{v:.2f}"
+    values = {"plans": {code: {"monthly_price": money(p.monthly_price), "monthly_emails": p.monthly_emails} for code, p in data.plans.items()},
+              "extra": {"price": money(data.extra.price), "emails": data.extra.emails},
+              "smtp_setup_price": money(data.smtp_setup_price), "yearly_months_charged": data.yearly_months_charged}
+    words = [f"{names[c]} {p['monthly_price']} for {p['monthly_emails']}" for c, p in values["plans"].items()]
+    words += [f"extra {values['extra']['price']} for {data.extra.emails}", f"set-up {values['smtp_setup_price']}", f"yearly {data.yearly_months_charged} months"]
+    return _save_prices(s, values, ", ".join(words))
+
+
+@router.delete("/prices")
+def forget_prices(s: AdminDb):
+    return _save_prices(s, {}, "The first prices are used again")
+
+
 # --- Company details ----------------------------------------------------------------------
 
 class CompanyIn(BaseModel):
@@ -236,7 +366,7 @@ def _record_payment(s, business_id: UUID, d: PaymentIn) -> Payment:
     """The business must be locked."""
     if d.paid_on > today():
         raise Problem("The payment date is in the future.", field="paid_on")
-    chosen = plan(d.plan_code) if d.kind == "plan" else None
+    chosen = prices.plan(s, d.plan_code) if d.kind == "plan" else None
     if d.kind == "plan" and (not chosen or not d.interval):
         raise Problem("Choose a plan, and monthly or yearly.", field="plan_code")
     pay = Payment(id=uuid4(), business_id=business_id, kind=d.kind, plan_code=chosen["code"] if chosen else "",
@@ -247,7 +377,7 @@ def _record_payment(s, business_id: UUID, d: PaymentIn) -> Payment:
     if chosen:
         ledger.add_plan(s, pay, chosen, d.start == "now")
     elif d.kind == "extra":
-        ledger.add_extra(s, pay, plans()["extra"]["emails"] * d.packs)
+        ledger.add_extra(s, pay, prices.current(s)["extra"]["emails"] * d.packs)
     activity.record(s, "admin", "Payment recorded", f"{d.kind} {plans()["currency"]} {d.amount} {d.method}", business_id)
     return pay
 
