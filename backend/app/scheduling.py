@@ -1,6 +1,6 @@
 """One calendar per business: free times, booking, changes and reminders."""
 import secrets
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -13,7 +13,7 @@ from .config import limits, settings
 from .errors import Problem
 from .invoicing import Email
 from .models import Appointment, BlockedDate, Business, Calendar, Send, Service
-from .timeutil import now
+from .timeutil import moment_of, now
 
 REMIND_BEFORE = timedelta(hours=24)
 DEFAULT_HOURS = [[["10:00", "18:00"]]] * 6 + [[]]
@@ -32,7 +32,8 @@ def get_calendar(s, business_id: UUID) -> Calendar:
 
 def _windows(c: Calendar, day: date) -> list[tuple[datetime, datetime]]:
     zone = ZoneInfo(c.timezone)
-    at = lambda v: datetime.combine(day, time.fromisoformat(v), zone)
+    # In UTC, so that lengths stay right on a night when the clocks change.
+    at = lambda v: datetime.combine(day, time.fromisoformat(v), zone).astimezone(UTC)
     return [(at(a), at(b)) for a, b in c.hours[day.weekday()]]
 
 
@@ -61,7 +62,7 @@ def free_times(s, c: Calendar, minutes: int, first: date, days: int, skip: UUID 
             at = start
             while at + length <= end:
                 if at >= earliest and not any(a < at + length and b > at for a, b in busy):
-                    times.append(at)
+                    times.append(at.astimezone(zone))
                 at += step
         if times:
             out[day.isoformat()] = times
@@ -70,7 +71,7 @@ def free_times(s, c: Calendar, minutes: int, first: date, days: int, skip: UUID 
 
 def is_free(s, c: Calendar, minutes: int, start: datetime, skip: UUID | None = None) -> bool:
     day = start.astimezone(ZoneInfo(c.timezone)).date()
-    return any(t == start for t in free_times(s, c, minutes, day, 1, skip).get(day.isoformat(), []))
+    return any(t.astimezone(UTC) == start for t in free_times(s, c, minutes, day, 1, skip).get(day.isoformat(), []))
 
 
 def _save(s, problem: str = CLASH) -> None:
@@ -223,7 +224,7 @@ def preview(s, c: Calendar, content: str, mapping: dict[str, str]) -> list[dict]
     """Checks every row, including clashes with the calendar and with other rows in the file."""
     services = {x.name.lower(): x for x in s.scalars(select(Service).where(Service.business_id == c.business_id, Service.active))}
     blocked = set(s.scalars(select(BlockedDate.day).where(BlockedDate.business_id == c.business_id)))
-    zone, taken, out = ZoneInfo(c.timezone), [], []
+    taken, out = [], []
     for n, row in enumerate(invoicing.mapped_rows(content, mapping, FIELDS), start=2):
         v = {f: row.get(mapping.get(f) or "", "").strip() for f in FIELDS}
         errors = [f"{FIELDS[f][0]} is empty." for f in FIELDS if FIELDS[f][1] and not v[f]]
@@ -240,7 +241,7 @@ def preview(s, c: Calendar, content: str, mapping: dict[str, str]) -> list[dict]
         try:
             day = invoicing.parse_date(v["date"], "Date")
             if day and v["time"]:
-                start = datetime.combine(day, _clock(v["time"]), zone)
+                start = moment_of(day, _clock(v["time"]), c.timezone)
         except Problem as e:
             errors.append(e.message)
         if start and start <= now():
@@ -266,16 +267,11 @@ def preview(s, c: Calendar, content: str, mapping: dict[str, str]) -> list[dict]
 
 class CalendarIn(BaseModel):
     enabled: bool
-    timezone: str = Field(max_length=60)
     smtp_account_id: UUID | None = None
     hours: list[list[tuple[str, str]]] = Field(min_length=7, max_length=7)
 
 
 def save_calendar(s, c: Calendar, d: CalendarIn) -> None:
-    try:
-        ZoneInfo(d.timezone)
-    except (KeyError, ValueError, OSError):
-        raise Problem("Choose a time zone from the list.", field="timezone")
     for day in d.hours:
         last = time(0)
         try:
@@ -296,7 +292,7 @@ def save_calendar(s, c: Calendar, d: CalendarIn) -> None:
             raise Problem("Online booking is not switched on yet. Contact us.", 409)
     elif d.smtp_account_id:
         sender.usable_account(s, d.smtp_account_id)
-    c.enabled, c.timezone, c.smtp_account_id = d.enabled, d.timezone, d.smtp_account_id
+    c.enabled, c.smtp_account_id = d.enabled, d.smtp_account_id
     c.hours = [[list(x) for x in day] for day in d.hours]
 
 

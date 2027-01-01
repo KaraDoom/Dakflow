@@ -50,6 +50,7 @@ class Business(Base):
     tax_number: Mapped[str] = mapped_column(default="")
     tax_invoice_prefix: Mapped[str] = mapped_column(String(4), default="GST/")
     email_shows_tax: Mapped[bool] = mapped_column(default=False)
+    timezone: Mapped[str] = mapped_column(default="Asia/Kolkata", server_default="Asia/Kolkata")
     status: Mapped[str] = mapped_column(String(20), default="active")
     daily_limit: Mapped[int | None]  # set by the admin; empty means automatic, see pace.py
     created_at: Mapped[datetime] = now_col()
@@ -435,11 +436,16 @@ class Calendar(Base):
     business_id: Mapped[UUID] = mapped_column(ForeignKey("businesses.id"), primary_key=True)
     public_token: Mapped[str] = mapped_column(unique=True)
     enabled: Mapped[bool] = mapped_column(default=False)
-    timezone: Mapped[str] = mapped_column(default="Asia/Kolkata")
     smtp_account_id: Mapped[UUID | None]
     # Seven lists, Monday first, each with [from, to] pairs such as ["10:00", "18:00"].
     hours: Mapped[list]
     taken_down_at: Mapped[datetime | None]
+    business: Mapped[Business] = relationship(viewonly=True)
+
+    @property
+    def timezone(self) -> str:
+        return self.business.timezone
+
     __table_args__ = (
         ForeignKeyConstraint(["business_id", "smtp_account_id"], ["smtp_accounts.business_id", "smtp_accounts.id"]),
     )
@@ -504,6 +510,8 @@ class Invitation(Base):
     business_id: Mapped[UUID] = biz_fk()
     title: Mapped[str]
     starts_at: Mapped[datetime]
+    # The zone it was made in. A later change in Settings does not change what guests see.
+    timezone: Mapped[str] = mapped_column(default="Asia/Kolkata", server_default="Asia/Kolkata")
     place: Mapped[str]
     message: Mapped[str] = mapped_column(default="")
     image: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)

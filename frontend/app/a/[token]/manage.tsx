@@ -3,7 +3,7 @@ import { useState } from "react";
 import { TimePicker } from "@/components/times";
 import { Button, Confirm, ErrorNote, Note } from "@/components/ui";
 import { api, useAction } from "@/lib/api";
-import { HOME, longDay, time, when } from "@/lib/format";
+import { longDay, time, whenNamed, zoneLabel } from "@/lib/format";
 
 export function Manage({ token, start }: { token: string; start: any }) {
   const [d, setD] = useState(start), [asking, ask] = useState(false), [slot, setSlot] = useState(""), { busy, error, run } = useAction();
@@ -14,13 +14,13 @@ export function Manage({ token, start }: { token: string; start: any }) {
     <article className="card" aria-label="Appointment"><div className="card__in">
       <p className="muted">{name}</p>
       <h1 className="card__title">{d.service}</h1>
-      <p className="card__when">{longDay(d.starts_at, d.timezone)}<br />{time(d.starts_at, d.timezone)} to {time(d.ends_at, d.timezone)}, {d.timezone === HOME ? "India time" : `${d.timezone.replaceAll("_", " ")} time`}</p>
+      <p className="card__when">{longDay(d.starts_at, d.timezone)}<br />{time(d.starts_at, d.timezone)} to {time(d.ends_at, d.timezone)} ({zoneLabel(d.timezone, d.starts_at)})</p>
       <p className="card__place">{[d.business.address, d.business.phone, d.business.email].filter(Boolean).join("\n")}</p>
     </div></article>
     <ErrorNote error={error} />
     {d.status === "cancelled" ? <Note><span>This appointment is cancelled. Contact {name} to book again.</span></Note>
       : d.past ? <Note><span>This appointment has already started or is over.</span></Note>
-      : d.requested_start ? <Note kind="warn"><span>You asked to move to {when(d.requested_start, d.timezone)}. {name} will answer by email. Until then, your time above stays booked.</span></Note>
+      : d.requested_start ? <Note kind="warn"><span>You asked to move to {whenNamed(d.requested_start, d.timezone)}. {name} will answer by email. Until then, your time above stays booked.</span></Note>
       : d.status === "confirmed" && <Note kind="ok"><span>Thank you. {name} knows that you are coming.</span></Note>}
     {open && !asking && <div className="row">
       {d.status === "booked" && <Button main busy={busy} onClick={() => act("confirm")}>Confirm I am coming</Button>}

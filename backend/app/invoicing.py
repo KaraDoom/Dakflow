@@ -368,7 +368,7 @@ def parse_row(row: dict[str, str], mapping: dict[str, str], biz: Business) -> tu
     if errors:
         return None, None, errors
     item = {k: values.pop(k) for k in ("description", "quantity", "unit_price", "tax_rate", "hsn") if k in values}
-    values["issue_date"] = values["issue_date"] or today()
+    values["issue_date"] = values["issue_date"] or today(biz.timezone)
     if split == "half" and not values["place_of_supply"] and not values["client_tax_id"]:
         values["place_of_supply"] = biz.state_code  # CGST and SGST mean the same state
     try:

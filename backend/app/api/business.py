@@ -23,7 +23,7 @@ from ..net import IMAP_PORTS, SMTP_PORTS
 from ..render import invoice_url, make_file, pdf_name, tax_of, CURRENCIES
 from ..security import encrypt
 from ..tasks import send_account
-from ..timeutil import now, today
+from ..timeutil import HOME, now, read_zone, today, zones
 from .common import BusinessId, TenantDb, find, page, rate_limit, start_task, usage_of
 
 router = APIRouter()
@@ -50,7 +50,6 @@ def dashboard(s: TenantDb, business_id: BusinessId):
         or_(Send.status.in_(["failed", "unknown"]), Send.bounced_at.is_not(None),
             and_(Send.id.is_(None), Appointment.email_problem != ""))).order_by(Appointment.starts_at).limit(10)).all()
     coming = select(Appointment).where(Appointment.starts_at > now(), Appointment.status != "cancelled")
-    calendar = s.get(Calendar, business_id)
     return {
         "missed_reminders": [{"id": a.id, "client": a.client_name, "phone": a.client_phone, "starts_at": a.starts_at,
                               "why": (x.bounce_detail or "The email came back") if x and x.bounced_at
@@ -59,7 +58,7 @@ def dashboard(s: TenantDb, business_id: BusinessId):
             coming.where(Appointment.requested_start.is_not(None)).subquery())),
         "coming": [{"id": a.id, "service": a.service_name, "client_name": a.client_name, "starts_at": a.starts_at,
                     "status": a.status} for a in s.scalars(coming.order_by(Appointment.starts_at).limit(5))],
-        "timezone": calendar.timezone if calendar else "Asia/Kolkata",
+        "timezone": biz.timezone,
         "unclear": s.scalar(select(func.count()).select_from(Send).where(Send.status == "unknown")),
         "usage": usage, "unpaid": sum(n for _, n, _ in owed),
         "unpaid_totals": [{"currency": c, "total": f"{total:.2f}"} for c, _, total in owed], "counts": counts,
@@ -103,6 +102,7 @@ class SettingsIn(BaseModel):
     tax_invoice_prefix: str = Field(default="GST/", max_length=4, pattern=r"^[A-Za-z0-9/-]*$")
     next_tax_invoice_number: int = Field(default=1, ge=1, le=999_999)
     email_shows_tax: bool = False
+    timezone: str = Field(default=HOME, max_length=60)
 
     @field_validator("currency")
     @classmethod
@@ -111,6 +111,7 @@ class SettingsIn(BaseModel):
             raise ValueError("Choose a currency from the list")
         return v
 
+    _timezone = field_validator("timezone")(lambda v: read_zone(v))
     _gstin = field_validator("gstin")(lambda v: tax.read_gstin(v))
     _state = field_validator("state_code")(lambda v: tax.read_state(v, "State"))
     _tax_name = field_validator("tax_name")(lambda v: " ".join(v.split()) or "Tax")
@@ -139,6 +140,8 @@ def get_settings(s: TenantDb, business_id: BusinessId):
     counter = s.get(TaxCounter, (business_id, year))
     return {k: getattr(biz, k) for k in SettingsIn.model_fields if k != "next_tax_invoice_number"} | {
         "next_tax_invoice_number": counter.next_number if counter else 1, "tax_year": year, "gst_rates": tax.gst_rates(),
+        "timezones": zones()[0], "coming_appointments": s.scalar(select(func.count()).select_from(Appointment).where(
+            Appointment.starts_at > now(), Appointment.status != "cancelled")),
         "currencies": [{"code": k, "name": v[0]} for k, v in CURRENCIES.items()],
         "has_logo": s.scalar(select(Business.logo.is_not(None)).where(Business.id == business_id))}
 
@@ -499,10 +502,10 @@ class Paid(BaseModel):
 
 
 @router.post("/invoices/{id}/paid")
-def invoice_paid(id: UUID, data: Paid, s: TenantDb):
+def invoice_paid(id: UUID, data: Paid, s: TenantDb, business_id: BusinessId):
     i = find(s, Invoice, id)
     i.payment_status = "paid" if data.paid else "unpaid"
-    i.paid_on = (data.paid_on or today()) if data.paid else None
+    i.paid_on = (data.paid_on or today(s.get_one(Business, business_id).timezone)) if data.paid else None
     s.commit()
     return {"ok": True}
 

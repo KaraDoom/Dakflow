@@ -380,7 +380,7 @@ def test_booking_hides_when_it_is_not_set_up(tenant, smtp, monkeypatch):
     shop = make_shop(smtp.port)
     token = out(shop, make(shop))
     service = {"name": "Haircut", "minutes": 60}
-    calendar = {"enabled": True, "timezone": "Asia/Kolkata", "smtp_account_id": str(shop.account), "hours": ALWAYS}
+    calendar = {"enabled": True, "smtp_account_id": str(shop.account), "hours": ALWAYS}
     shop.http.put(f"/api/services/{shop.service}", json=service | {"active": False})
     assert page(token).json()["booking"] is None
     shop.http.put(f"/api/services/{shop.service}", json=service)
@@ -420,7 +420,7 @@ def test_expired_proposals_take_no_answer(tenant, outbox):
 
 def test_expiry_is_the_end_of_the_day_where_the_business_is(smtp):
     shop = make_shop(smtp.port)
-    shop.http.put("/api/calendar", json={"enabled": True, "timezone": "America/New_York", "smtp_account_id": str(shop.account), "hours": ALWAYS})
+    shop.zone("America/New_York")
     id = make(shop, expires_on="2027-07-10")
     out(shop, id)
     with system_session() as s:

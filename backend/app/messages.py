@@ -7,21 +7,20 @@ from email.utils import format_datetime, formataddr
 from zoneinfo import ZoneInfo
 
 from .config import settings
-from .models import Appointment, Business, Calendar, Invitation, Invoice, InvoiceFile, ProposalVersion, Send, SmtpAccount
-from .render import invoice_url, money, nice_date, pdf_name, proposal_pdf_name, templates
+from .models import Appointment, Business, Invitation, Invoice, InvoiceFile, ProposalVersion, Send, SmtpAccount
+from .render import invoice_url, money, open_until, pdf_name, proposal_pdf_name, templates
 from .security import sign
-from .timeutil import INDIA, now
+from .timeutil import now, zone_label
 
 
 def _line(text: str) -> str:
     return " ".join(text.split())
 
 
-def nice_time(moment: datetime, zone: str = "Asia/Kolkata") -> str:
-    """Thursday 7 January 2027, 10:30 am (India time)"""
+def nice_time(moment: datetime, zone: str) -> str:
+    """Thursday 7 January 2027, 10:30 am (India time). Other places: (New York time, GMT-5)."""
     d = moment.astimezone(ZoneInfo(zone))
-    label = "India time" if zone == "Asia/Kolkata" else zone.replace("_", " ")
-    return f"{d:%A} {d.day} {d:%B %Y}, {d.hour % 12 or 12}:{d:%M} {'am' if d.hour < 12 else 'pm'} ({label})"
+    return f"{d:%A} {d.day} {d:%B %Y}, {d.hour % 12 or 12}:{d:%M} {'am' if d.hour < 12 else 'pm'} ({zone_label(zone, moment)})"
 
 
 def appointment_url(a: Appointment) -> str:
@@ -74,7 +73,7 @@ def _message(account: SmtpAccount, send: Send, business: str, subject: str, temp
     m["Subject"] = _line(subject)
     m["From"] = formataddr((account.from_name, account.from_email))
     m["To"] = send.to_email
-    m["Date"] = format_datetime(now().astimezone(INDIA))
+    m["Date"] = format_datetime(now())
     m["Message-ID"] = send.message_id
     m["X-Clivoy-ID"] = str(send.id)
     m["List-Unsubscribe"] = f"<{settings().public_url}/api/public/opt-out/{token}>"
@@ -98,7 +97,7 @@ def build(s, account: SmtpAccount, send: Send) -> bytes:
         v = s.get_one(ProposalVersion, send.proposal_version_id)
         biz = v.snapshot["business"]
         m = _message(account, send, biz["name"], f"Proposal: {v.title}", "notice", heading=v.title,
-                     lines=[f"Total: {money(v.total, v.currency)}", f"Open until {nice_date(v.expires_on)}"], body=send.message,
+                     lines=[f"Total: {money(v.total, v.currency)}", f"Open until {open_until(v.snapshot)}"], body=send.message,
                      url=proposal_url(v), button="View proposal", contact=biz["email"])
         if send.attach_pdf:
             m.add_attachment(v.pdf, maintype="application", subtype="pdf", filename=proposal_pdf_name(v.title))
@@ -108,12 +107,12 @@ def build(s, account: SmtpAccount, send: Send) -> bytes:
     if send.kind == "invitation":
         i = s.get_one(Invitation, send.invitation_id)
         m = _message(account, send, biz.name, f"Invitation: {i.title}", "notice", heading=i.title,
-                     lines=[nice_time(i.starts_at), i.place], body=i.message, url=invitation_url(i),
+                     lines=[nice_time(i.starts_at, i.timezone), i.place], body=i.message, url=invitation_url(i),
                      button="See the invitation and reply", contact=biz.email)
         return m.as_bytes(policy=SMTP)
 
     a = s.get_one(Appointment, send.appointment_id)
-    zone = s.get_one(Calendar, send.business_id).timezone
+    zone = biz.timezone
     heading = {"booking": "Your appointment is booked", "change": "Your appointment has a new time",
                "cancel": "Your appointment is cancelled", "reminder": "Your appointment is coming up",
                "kept": "Your appointment time stays the same"}[send.kind]

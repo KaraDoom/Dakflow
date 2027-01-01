@@ -5,6 +5,7 @@ import secrets
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, File, Request, Response, UploadFile
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
@@ -18,7 +19,7 @@ from ..invoicing import Email, once
 from ..messages import invitation_url
 from ..models import Business, Invitation, Rsvp, Send
 from ..tasks import send_account
-from ..timeutil import INDIA, now
+from ..timeutil import moment_of, now
 from .business import Key, picture, send_row
 from .common import BusinessId, TenantDb, client_ip, find, page, rate_limit, start_task
 
@@ -28,13 +29,13 @@ MAX_GUESTS = 5000
 
 class InvitationIn(BaseModel):
     title: str = Field(min_length=1, max_length=120)
-    starts_at: datetime  # India time when it has no zone
+    starts_at: datetime  # in the zone of the invitation when it has none
     place: str = Field(min_length=1, max_length=300)
     message: str = Field(default="", max_length=2000)
 
 
 def _apply(i: Invitation, d: InvitationIn) -> None:
-    starts = d.starts_at if d.starts_at.tzinfo else d.starts_at.replace(tzinfo=INDIA)
+    starts = d.starts_at if d.starts_at.tzinfo else moment_of(d.starts_at.date(), d.starts_at.time(), i.timezone)
     if starts <= now() and starts != i.starts_at:
         raise Problem("Choose a date in the future.", field="starts_at")
     i.title, i.starts_at, i.place, i.message = d.title.strip(), starts, d.place.strip(), d.message.strip()
@@ -52,7 +53,7 @@ def _totals(s, ids) -> dict:
 
 
 def _row(i: Invitation, totals: dict) -> dict:
-    return {"id": i.id, "title": i.title, "starts_at": i.starts_at, "place": i.place, "rsvp_open": i.rsvp_open,
+    return {"id": i.id, "title": i.title, "starts_at": i.starts_at, "timezone": i.timezone, "place": i.place, "rsvp_open": i.rsvp_open,
             "past": i.starts_at <= now(), "taken_down": i.taken_down_at is not None, "totals": totals}
 
 
@@ -71,7 +72,8 @@ class CreateInvitation(BaseModel):
 @router.post("/invitations")
 def create(data: CreateInvitation, s: TenantDb, business_id: BusinessId):
     def make():
-        i = Invitation(id=uuid4(), business_id=business_id, public_token=secrets.token_urlsafe(24))
+        i = Invitation(id=uuid4(), business_id=business_id, public_token=secrets.token_urlsafe(24),
+                       timezone=s.get_one(Business, business_id).timezone)
         _apply(i, data.invitation)
         s.add(i)
         s.flush()
@@ -157,12 +159,12 @@ def _cell(value) -> str:
 
 @router.get("/invitations/{id}/guests.csv")
 def guests_csv(id: UUID, s: TenantDb):
-    find(s, Invitation, id)
+    i = find(s, Invitation, id)
     out = io.StringIO()
     w = csv.writer(out)
     w.writerow(["Name", "Phone or email", "Answer", "Guests", "Replied at"])
     for r in s.scalars(select(Rsvp).where(Rsvp.invitation_id == id).order_by(Rsvp.name)):
-        w.writerow([_cell(r.name), _cell(r.contact), r.answer, r.guests, r.updated_at.astimezone(INDIA).strftime("%d/%m/%Y %H:%M")])
+        w.writerow([_cell(r.name), _cell(r.contact), r.answer, r.guests, r.updated_at.astimezone(ZoneInfo(i.timezone)).strftime("%d/%m/%Y %H:%M")])
     return Response("\ufeff" + out.getvalue(), media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="guests.csv"'})
 
@@ -237,7 +239,7 @@ def invitation_page(token: str, request: Request):
     with system_session() as s:
         i = _shown(s, token)
         biz = s.get_one(Business, i.business_id)
-        return {"title": i.title, "starts_at": i.starts_at, "place": i.place, "message": i.message,
+        return {"title": i.title, "starts_at": i.starts_at, "timezone": i.timezone, "place": i.place, "message": i.message,
                 "has_image": _has_image(s, i.id), "host": biz.name, "past": i.starts_at <= now(),
                 "open": i.rsvp_open and i.starts_at > now() and biz.status == "active"}
 

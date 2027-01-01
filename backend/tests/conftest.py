@@ -159,6 +159,10 @@ class Tenant:
         self.http = Client()
         assert self.http.post("/api/auth/login", json={"email": self.email, "password": PASSWORD}).status_code == 200
 
+    def zone(self, name: str):
+        r = self.http.put("/api/settings", json={"name": "Asha Studio", "email": self.email, "next_invoice_number": 1, "timezone": name})
+        assert r.status_code == 200, r.text
+
     def invoice(self, to="client@example.org", price="100.00", **extra) -> str:
         r = self.http.post("/api/invoices", json={"key": uuid4().hex, "invoice": {
             "client_name": "Ravi", "client_email": to, "issue_date": "2026-12-24",

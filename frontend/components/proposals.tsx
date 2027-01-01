@@ -41,7 +41,7 @@ export function ProposalForm({ id, start, biz }: { id?: string; start?: any; biz
     const made = id ? (await api("PUT", `/proposals/${id}`, proposal), { id }) : await api("POST", "/proposals", { key, proposal });
     router.push(`/app/proposals/${made.id}`);
   }); };
-  const look = { ...common.f, ...more, version: 1, date: today(), currency: biz.currency, total: items.result.total, tax: items.result.tax,
+  const look = { ...common.f, ...more, version: 1, date: today(), timezone: biz.timezone, currency: biz.currency, total: items.result.total, tax: items.result.tax,
     intro: more.intro || "Your introduction goes here.", client: { name: common.f.client_name, address: "" },
     items: items.body.items.map((i) => ({ ...i, quantity: i.quantity || "1", unit_price: i.unit_price || "0.00", amount: fromPaise(lineTotal(i.quantity, i.unit_price) ?? 0n) })),
     business: { ...biz, logo: biz.has_logo ? fileUrl("/settings/logo") : "" } };

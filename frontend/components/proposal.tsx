@@ -1,8 +1,8 @@
 import { Status } from "@/components/ui";
 import { SheetData, SheetItems } from "@/components/sheet";
-import { date, money } from "@/lib/format";
+import { date, money, openUntil } from "@/lib/format";
 
-export type ProposalData = Pick<SheetData, "items" | "total" | "currency" | "tax" | "business" | "client"> & { template: string; title: string; intro: string; terms: string; version: number; date: string; expires_on: string };
+export type ProposalData = Pick<SheetData, "items" | "total" | "currency" | "tax" | "business" | "client"> & { template: string; title: string; intro: string; terms: string; version: number; date: string; expires_on: string; timezone: string };
 
 export const TEMPLATES = [["simple", "Simple"], ["letter", "Letter"], ["bold", "Bold"]];
 
@@ -24,7 +24,7 @@ export function ProposalSheet({ p, main }: { p: ProposalData; main?: boolean }) 
     <dl className="facts">
       <div><dt>Prepared for</dt><dd>{p.client.name || "Your client"}</dd><dd className="sheet__addr">{[p.client.address, t && ids(t.client_id)].filter(Boolean).join("\n")}</dd></div>
       <div><dt>Date</dt><dd>{date(p.date)}</dd></div>
-      <div><dt>Open until</dt><dd>{date(p.expires_on)}</dd></div>
+      <div><dt>Open until</dt><dd>{openUntil(p.expires_on, p.timezone)}</dd></div>
       {p.version > 1 && <div><dt>Version</dt><dd>{p.version}</dd></div>}
     </dl>
     {p.intro && <p className="offer__text">{p.intro}</p>}
@@ -42,6 +42,6 @@ export function ProposalPages({ title, pages, src }: { title: string; pages: { w
 export function ProposalSummary({ p, main }: { p: ProposalData; main?: boolean }) {
   const Title = main ? "h1" : "h2";
   return <div className="stack"><p className="muted">{p.business.name}</p><Title className="offer__title">{p.title}</Title>
-    <dl className="facts"><div><dt>Prepared for</dt><dd>{p.client.name}</dd></div><div><dt>Total</dt><dd>{money(p.total, p.currency)}</dd></div><div><dt>Open until</dt><dd>{date(p.expires_on)}</dd></div>
+    <dl className="facts"><div><dt>Prepared for</dt><dd>{p.client.name}</dd></div><div><dt>Total</dt><dd>{money(p.total, p.currency)}</dd></div><div><dt>Open until</dt><dd>{openUntil(p.expires_on, p.timezone)}</dd></div>
       {p.version > 1 && <div><dt>Version</dt><dd>{p.version}</dd></div>}</dl></div>;
 }

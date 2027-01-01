@@ -5,7 +5,7 @@ import { ProposalPages, ProposalSheet, ProposalSummary } from "@/components/prop
 import { Button, ErrorNote, Field, Note } from "@/components/ui";
 import { api, ApiError, useAction } from "@/lib/api";
 import { fileUrl } from "@/lib/files";
-import { date, dayIn, money } from "@/lib/format";
+import { date, dayIn, money, openUntil } from "@/lib/format";
 
 /** The client's page: read, then accept, book a call or decline. Opening it changes nothing. */
 export function ProposalView({ token, start }: { token: string; start: any }) {
@@ -27,7 +27,7 @@ export function ProposalView({ token, start }: { token: string; start: any }) {
   return <div className="stack" style={{ gap: "var(--space-xl)" }}>
     <div className="stack">
       <div className="row row--between noprint">
-        <p className="muted">{d.state === "sent" ? `Open until ${date(p.expires_on)}` : d.state === "expired" ? "Expired" : `${d.state === "accepted" ? "Accepted" : "Declined"} on ${day}`}</p>
+        <p className="muted">{d.state === "sent" ? `Open until ${openUntil(p.expires_on, p.timezone)}` : d.state === "expired" ? "Expired" : `${d.state === "accepted" ? "Accepted" : "Declined"} on ${day}`}</p>
         <a className="btn" href={fileUrl(`/public/proposals/${token}/pdf`)} download>Download PDF</a></div>
       {d.source === "pdf" ? <><ProposalSummary main p={p} /><ProposalPages title={p.title} pages={d.pages} src={(n) => fileUrl(`/public/proposals/${token}/pages/${n}`)} /></> : <ProposalSheet main p={p} />}
       {d.can_answer && <div className="reply noprint"><span>{total}</span><a className="btn btn--main" href="#answer">Answer</a></div>}

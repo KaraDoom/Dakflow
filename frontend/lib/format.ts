@@ -14,8 +14,11 @@ export const PLAN_CURRENCY = "USD";
 /** Prices without .00, for plans. */
 export const price = (value: string) => money(value, PLAN_CURRENCY).replace(/\.00$/, "");
 
-const zone = "Asia/Kolkata";
-export const date = (v?: string | null) => v ? new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: zone }).format(new Date(v.length === 10 ? v + "T12:00:00+05:30" : v)) : "";
+/** India, for the admin panel. The app of a customer uses the zone of that business, which its layout sets. */
+export const HOME = "Asia/Kolkata";
+let zone = HOME;
+export const setZone = (z: string) => { zone = z; };
+export const date = (v?: string | null) => v ? new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: v.length === 10 ? "UTC" : zone }).format(new Date(v)) : "";
 export const dateTime = (v?: string | null) => v ? new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: zone }).format(new Date(v)) : "";
 export const count = (n: number) => new Intl.NumberFormat("en-IN").format(n);
 export const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(new Date());
@@ -29,14 +32,31 @@ export function lineTotal(qty: string, unit: string): bigint | null {
 }
 export const fromPaise = (p: bigint) => { const s = p.toString().padStart(3, "0"); return `${s.slice(0, -2)}.${s.slice(-2)}`; };
 
-// Appointments use the business's own time zone. India needs no label, others are named.
-export const HOME = zone;
 const parts = (v: string, tz: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-IN", { ...o, timeZone: tz }).format(new Date(v));
 export const time = (v: string, tz = zone) => parts(v, tz, { hour: "numeric", minute: "2-digit" });
-export const when = (v: string, tz = zone) => `${parts(v, tz, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}, ${time(v, tz)}${tz === zone ? "" : ` (${tz.replaceAll("_", " ")})`}`;
+const plain = (v: string, tz: string) => `${parts(v, tz, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}, ${time(v, tz)}`;
+/** India time, or New York time, GMT-5. The difference is the one of that day. timeutil.py has the same. */
+export const zoneLabel = (tz: string, v: string | Date = new Date()) => {
+  if (tz === HOME || tz === "UTC") return tz === HOME ? "India time" : "UTC";
+  const offset = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "shortOffset" }).formatToParts(new Date(v || Date.now())).find((p) => p.type === "timeZoneName")!.value.replace("GMT+0", "GMT");
+  return `${tz.split("/").pop()!.replaceAll("_", " ")} time, ${offset}`;
+};
+/** For clients, who may live somewhere else. */
+export const whenNamed = (v: string, tz: string) => `${plain(v, tz)} (${zoneLabel(tz, v)})`;
+/** In the app, where the zone of the business needs no name. */
+export const when = (v: string, tz = zone) => tz === zone ? plain(v, tz) : whenNamed(v, tz);
+/** The moment when clocks in the zone show this day and time. Empty while a date is only half typed. */
+export const moment = (day: string, clock: string, tz: string) => {
+  const wanted = Date.parse(`${day}T${clock}:00Z`), shown = (t: number) => Date.parse(`${dayIn(new Date(t), tz)}T${clockIn(new Date(t), tz)}:00Z`);
+  if (Number.isNaN(wanted)) return "";
+  const near = wanted - (shown(wanted) - wanted);
+  if (Number.isNaN(near)) return "";
+  return new Date(near - (shown(near) - wanted)).toISOString();
+};
+export const openUntil = (day: string, tz: string) => day && `${date(day)}, end of day (${zoneLabel(tz, moment(day, "23:59", tz))})`;
 export const longDay = (v: string, tz = zone) => parts(v, tz, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 /** The day (2027-01-31) or time (14:30) as an input field needs it. */
 export const dayIn = (v: string | Date, tz = zone) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(v));
-export const clockIn = (v: string, tz = zone) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: tz }).format(new Date(v));
+export const clockIn = (v: string | Date, tz = zone) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: tz }).format(new Date(v));
 export const addDays = (day: string, n: number) => new Date(Date.parse(day + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
 export const length = (minutes: number) => minutes < 60 ? `${minutes} minutes` : `${Math.floor(minutes / 60)} ${minutes < 120 ? "hour" : "hours"}${minutes % 60 ? ` ${minutes % 60} minutes` : ""}`;

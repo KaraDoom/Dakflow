@@ -32,7 +32,7 @@ def shop(smtp):
 def make_shop(port, **kw):
     t = Tenant(port=port, **kw)
     t.service = t.http.post("/api/services", json={"name": "Haircut", "minutes": 60}).json()["id"]
-    r = t.http.put("/api/calendar", json={"enabled": True, "timezone": "Asia/Kolkata", "smtp_account_id": str(t.account), "hours": ALWAYS})
+    r = t.http.put("/api/calendar", json={"enabled": True, "smtp_account_id": str(t.account), "hours": ALWAYS})
     assert r.status_code == 200, r.text
     t.link = t.http.get("/api/calendar").json()["url"].split("/b/")[1]
     return t
@@ -208,7 +208,7 @@ def test_public_booking_only_offers_real_free_times(shop):
     assert visit(shop, day(4, "10:07")).status_code == 409  # not an offered time
     assert visit(shop, day(200)).status_code == 409
     assert visit(shop, now() - timedelta(days=1)).status_code == 409
-    shop.http.put("/api/calendar", json={"enabled": False, "timezone": "Asia/Kolkata", "smtp_account_id": None, "hours": ALWAYS})
+    shop.http.put("/api/calendar", json={"enabled": False, "smtp_account_id": None, "hours": ALWAYS})
     assert http.get(url).json()["open"] is False and visit(shop, day(4)).status_code == 409
 
 

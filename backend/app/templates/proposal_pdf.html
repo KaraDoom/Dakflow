@@ -49,7 +49,7 @@ h2 { font-size: 12pt; font-weight: 600; margin: 9mm 0 2mm; break-after: avoid; }
 
 {% endif %}{{ t.id_label }}: {{ t.client_id }}{% endif %}</p>{% endif %}</div>
   <div><p class="k">Date</p><p class="v">{{ inv.date|nice_date }}</p></div>
-  <div><p class="k">Open until</p><p class="v">{{ inv.expires_on|nice_date }}</p></div>
+  <div><p class="k">Open until</p><p class="v">{{ inv|open_until }}</p></div>
   {% if inv.version > 1 %}<div><p class="k">Version</p><p class="v">{{ inv.version }}</p></div>{% endif %}
   {% if t and t.seller_id %}<div><p class="k">{{ t.id_label }}</p><p class="v">{{ t.seller_id }}</p></div>{% endif %}
 </div>

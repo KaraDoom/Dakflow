@@ -3,7 +3,7 @@ always shows exactly what was sent."""
 import base64
 import hashlib
 import logging
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import quote, urlencode
@@ -16,6 +16,7 @@ from weasyprint.urls import URLFetcher
 from . import tax
 from .config import settings
 from .models import Business, Invoice, InvoiceFile
+from .timeutil import day_end, zone_label
 
 
 logging.getLogger("weasyprint.progress").setLevel(logging.WARNING)
@@ -53,6 +54,12 @@ def money(value, currency: str = "INR") -> str:
     return "₹" + ",".join([*groups, tail]) + "." + paise
 
 
+def open_until(snap: dict) -> str:
+    """The last day of a proposal, in the zone it was sent in."""
+    day, zone = date.fromisoformat(snap["expires_on"]), snap["timezone"]
+    return f"{nice_date(day)}, end of day ({zone_label(zone, day_end(day, zone) - timedelta(minutes=1))})"
+
+
 def nice_date(value) -> str:
     if not value:
         return ""
@@ -67,7 +74,7 @@ def nice_qty(value) -> str:
 
 templates = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"), autoescape=True,
                    undefined=StrictUndefined, trim_blocks=True, lstrip_blocks=True)
-templates.filters.update(money=money, nice_date=nice_date, nice_qty=nice_qty, nice_rate=tax.nice_rate)
+templates.filters.update(money=money, nice_date=nice_date, nice_qty=nice_qty, nice_rate=tax.nice_rate, open_until=open_until)
 
 
 class _DataOnly(URLFetcher):
