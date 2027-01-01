@@ -18,6 +18,7 @@ export default function AdminHome() {
     <ul className="steps">{([
       [d.new_applications, "Applications to answer", "/admin/applications?status=new"], [d.open_reports, "Abuse reports to check", "/admin/abuse"],
       [d.paused_batches, "Email groups paused for bounces", "/admin/sending"], [d.failed_accounts, "Email accounts not working", "/admin/sending"],
+      [d.paused_announcements, "Emails to all customers waiting for you", "/admin/email"],
       [d.failed_checks, "Sender checks without a result", "/admin/customers"],
       [d.unknown, "Emails with an unclear result", "/admin/sending"]] as [number, string, string][]).map(([n, text, href]) =>
         <li key={text}><span className={n ? "" : "muted"}>{text}: <strong>{count(n)}</strong></span>{n > 0 && <Link className="btn" href={href}>Open</Link>}</li>)}</ul>

@@ -117,10 +117,10 @@ def forget(s, group: str) -> None:
         row.values_enc = encrypt(json.dumps(saved))
 
 
-def send_own(to: str, subject: str, body: str) -> None:
+def send_own(to: str, subject: str, body: str, headers: dict | None = None) -> None:
     """Send one of Clivoy's own emails, and remember a failure so that the admin panel can show it."""
     try:
-        sysmail.deliver(to, subject, body, live())
+        sysmail.deliver(to, subject, body, live(), headers)
     except smtplib.SMTPRecipientsRefused:
         raise  # a problem with that one address, not with the set-up
     except (OSError, smtplib.SMTPException) as e:
