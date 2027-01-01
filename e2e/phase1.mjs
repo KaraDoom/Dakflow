@@ -63,7 +63,7 @@ check((await me.locator(".sheet__total").innerText()).includes("₹3,814.99"), "
 await me.getByRole("button", { name: "Save and review" }).click(); await me.getByRole("heading", { name: "Invoice INV-0001" }).waitFor();
 await me.getByText("You have 1,000 left").waitFor(); await shot(me, "invoice-draft");
 await me.getByRole("button", { name: "Send invoice" }).dblclick();
-await me.getByText("Accepted by server").waitFor(); await shot(me, "invoice-sent");
+await me.getByText("Accepted by server").waitFor({ timeout: 60000 }); await shot(me, "invoice-sent");
 const sent = await mail(client, "Invoice INV-0001");
 check(sent.Attachments.length === 1 && sent.Attachments[0].ContentType === "application/pdf", "the client gets the PDF");
 check(await mails(client) === 1, "a double-click sends one email");

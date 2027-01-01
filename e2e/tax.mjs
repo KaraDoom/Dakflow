@@ -26,7 +26,7 @@ await press("Save and review"); await me.getByText("Place of supply is empty").f
 await field("Client GSTIN (optional)").fill("27PQRSX5678K1ZY"); await me.getByText("CGST and SGST apply").waitFor(); await field("Place of supply").selectOption("29"); await me.getByText("IGST applies").waitFor();
 check((await total()).includes("₹118.00"), "GST is added"); await shot(me, "invoice-form-gst");
 await press("Save and review");
-await heading(/Invoice GST\//); await shot(me, "invoice-gst"); await press("Send invoice"); await me.getByText("Accepted by server").waitFor();
+await heading(/Invoice GST\//); await shot(me, "invoice-gst"); await press("Send invoice"); await me.getByText("Accepted by server").waitFor({ timeout: 60000 });
 const sent = await mail(client, "Invoice GST/"); check(/IGST: ₹18\.00/.test(sent.Text) && sent.Attachments.length === 1, "the email shows the tax when the business wants it");
 const phone = await open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); await phone.goto(sent.Text.match(/http\S+\/i\/\S+/)[0]);
 await phone.getByRole("heading", { name: "Tax Invoice" }).waitFor(); await phone.getByText("Karnataka (29)").waitFor(); await shot(phone, "client-tax-invoice-phone");

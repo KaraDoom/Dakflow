@@ -77,7 +77,7 @@ def test_form_booking_sends_invite_now_and_one_reminder_later(shop, smtp):
     assert f"DTSTART:{day(3).astimezone(ZoneInfo('UTC')):%Y%m%dT%H%M%SZ}" in ics and all(len(x) <= 75 for x in ics.splitlines())
     assert "10:00 am (India time)" in parts["text/plain"].get_content()
     # Nothing more is due until 24 hours before.
-    assert due_accounts() == [] and run_account(shop.account) is False
+    assert due_accounts() == [] and run_account(shop.account) is None
     set_start(id, now() + timedelta(hours=23))
     assert due_accounts() == [shop.account]
     run_account(shop.account)

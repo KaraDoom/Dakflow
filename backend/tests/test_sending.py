@@ -199,7 +199,8 @@ def test_provider_limit_pauses_until_tomorrow_without_switching(tenant, smtp):
     with system_session() as s:
         first = s.get_one(SmtpAccount, tenant.account)
         other = SmtpAccount(business_id=tenant.id, label="Other", from_name="x", from_email="x@example.com", host="127.0.0.1",
-                            port=smtp.port, security="none", username="u", password_enc=first.password_enc, daily_limit=100, status="ok")
+                            port=smtp.port, security="none", username="u", password_enc=first.password_enc, daily_limit=100, status="ok",
+                            spf="pass", dkim="pass", dmarc="pass")
         s.add(other)
         s.commit()
         other_id = other.id

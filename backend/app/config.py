@@ -34,6 +34,10 @@ class Settings(BaseSettings):
     check_inbox_imap_port: int = 993
     check_inbox_username: str = ""
     check_inbox_password: str = ""
+    # The name that inbox's server writes at the start of Authentication-Results. Only its results are trusted.
+    check_inbox_auth_server: str = ""
+    # Off only for a test copy, whose mail server cannot check senders. Refused in production.
+    sender_checks: bool = True
 
     # Cloudflare Turnstile, the CAPTCHA on public booking pages. In production, booking pages
     # stay closed until both keys are set.
@@ -54,6 +58,10 @@ class Settings(BaseSettings):
         return self.environment == "production"
 
     @property
+    def check_inbox_ready(self) -> bool:
+        return bool(self.check_inbox_email and self.check_inbox_imap_host and self.check_inbox_auth_server)
+
+    @property
     def captcha_ready(self) -> bool:
         return bool(self.turnstile_site_key and self.turnstile_secret_key) or not self.production
 
@@ -62,6 +70,8 @@ class Settings(BaseSettings):
         if self.production:
             if self.allow_private_smtp:
                 raise ValueError("ALLOW_PRIVATE_SMTP must be off in production")
+            if not self.sender_checks:
+                raise ValueError("SENDER_CHECKS must be on in production")
             if not self.public_url.startswith("https://"):
                 raise ValueError("PUBLIC_URL must start with https:// in production")
             if self.system_smtp_security == "none":

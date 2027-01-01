@@ -328,7 +328,7 @@ def test_what_the_client_gets(gst, smtp, monkeypatch):
     class Spy:
         def __init__(self, t): self.t = t
         def render(self, **kw): seen.append(self.t.render(**kw)); return seen[-1]
-    monkeypatch.setattr(render.templates, "get_template", lambda n: Spy(real(n)) if n == "invoice_pdf.html" else real(n))
+    monkeypatch.setattr(render.templates, "get_template", lambda n, *a: Spy(real(n)) if n == "invoice_pdf.html" else real(n, *a))
     inv = make(gst, item("10000", "18"), client_tax_id=OTHER)
     gst.send(inv["id"])
     assert all(x in seen[-1] for x in ("Tax Invoice", MINE, OTHER, "Karnataka (29)", "9983", "IGST", "₹1,800.00", "Authorised signatory"))
@@ -376,6 +376,15 @@ def test_files_from_before_tax_still_work(tenant, smtp, monkeypatch):
     assert tenant.http.get(f"/api/invoices/{inv}/pdf").content == pdf
 
 
+def _insert(c, table, values):
+    """Fills the required columns that have no default with something plain."""
+    for name, kind in c.execute(text("SELECT column_name, data_type FROM information_schema.columns WHERE table_name = :t AND table_schema = 'public' "
+                                     "AND is_nullable = 'NO' AND column_default IS NULL"), {"t": table}).all():
+        plain = {"integer": 1, "bigint": 1, "boolean": False, "bytea": b"", "jsonb": "{}"}.get(kind, "2027-01-01" if "time" in kind or kind == "date" else "")
+        values.setdefault(name, plain)
+    c.execute(text(f"INSERT INTO {table} ({', '.join(values)}) VALUES ({', '.join(':' + k for k in values)})"), values)
+
+
 def test_migration_keeps_old_invoices(monkeypatch):
     """Fill a database of the version before, upgrade it, and compare every old column."""
     from sqlalchemy import make_url
@@ -393,7 +402,7 @@ def test_migration_keeps_old_invoices(monkeypatch):
         with db.begin() as c:
             b, i = uuid4(), uuid4()
             c.execute(text("INSERT INTO businesses (id, name, contact_name, email, phone, address, upi_id, payment_link, invoice_prefix, "
-                           "next_invoice_number, status, daily_limit) VALUES (:b,'Old','','o@example.org','','Pune','','','INV-',8,'active',50)"), {"b": b})
+                           "next_invoice_number, status, daily_limit) VALUES (:b,'Old','','o@example.org','','Pune','','','INV-',8,'active',200)"), {"b": b})
             c.execute(text("INSERT INTO invoices (id, business_id, number, status, payment_status, client_name, client_email, client_address, "
                            "issue_date, notes, total, public_token) VALUES (:i,:b,'A-LONG-NUMBER-FROM-BEFORE-0007','sent','unpaid','R','r@example.org','',"
                            "'2026-05-01','',361.50,'tok')"), {"i": i, "b": b})
@@ -403,11 +412,24 @@ def test_migration_keeps_old_invoices(monkeypatch):
                       {"x": uuid4(), "b": b, "i": i})
             tables = ("businesses", "invoices", "invoice_items", "invoice_files")
             before = {t: dict(c.execute(text(f"SELECT * FROM {t}")).mappings().one()) for t in tables}
+        command.upgrade(Config("alembic.ini"), "0004")
+        with db.begin() as c:  # a sent email, to see that the step to proposals keeps it
+            a, n, e = uuid4(), uuid4(), uuid4()
+            account = {"id": a, "business_id": b, "label": "Mail"}
+            _insert(c, "smtp_accounts", account)
+            _insert(c, "batches", {"id": n, "business_id": b, "smtp_account_id": a})
+            _insert(c, "sends", {"id": e, "business_id": b, "batch_id": n, "smtp_account_id": a, "invoice_id": i,
+                                 "file_id": c.scalar(text("SELECT id FROM invoice_files")), "kind": "invoice", "status": "accepted", "to_email": "r@example.org"})
+            sent = dict(c.execute(text("SELECT * FROM sends")).mappings().one())
         command.upgrade(Config("alembic.ini"), "head")
         with db.begin() as c:
+            now_sent = dict(c.execute(text("SELECT * FROM sends")).mappings().one())
+            assert {k: now_sent[k] for k in sent} == sent
+            assert (now_sent["proposal_version_id"], now_sent["message"], now_sent["attach_pdf"]) == (None, "", False)
             after = {t: dict(c.execute(text(f"SELECT * FROM {t}")).mappings().one()) for t in tables}
         for t in tables:
             assert {k: after[t][k] for k in before[t]} == before[t]
+        assert after["invoices"]["proposal_id"] is None and after["invoices"]["check_tax"] is False
         assert after["invoices"]["currency"] == "INR" and after["invoices"]["tax_kind"] == "" and after["invoices"]["taxable_total"] is None
         command.check(Config("alembic.ini"))  # the models and the migrations agree
         db.dispose()

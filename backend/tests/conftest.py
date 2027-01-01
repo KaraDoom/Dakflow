@@ -17,7 +17,7 @@ os.environ.update(
     ENVIRONMENT="test", DATABASE_URL=APP, MIGRATION_DATABASE_URL=OWNER,
     REDIS_URL=f"{REDIS}/{15 - int(WORKER[2:])}",
     ENCRYPTION_KEYS=Fernet.generate_key().decode(), LINK_SIGNING_KEY="t" * 40, PUBLIC_URL="http://localhost:3000",
-    ALLOW_PRIVATE_SMTP="true", CHECK_INBOX_EMAIL="", ADMIN_NOTIFY_EMAIL="admin@example.com")
+    ALLOW_PRIVATE_SMTP="true", SENDER_CHECKS="true", CHECK_INBOX_EMAIL="", ADMIN_NOTIFY_EMAIL="admin@example.com")
 
 import pytest
 from alembic import command
@@ -27,7 +27,7 @@ from sqlalchemy import create_engine, make_url, select, text
 
 from app import ledger, tasks
 from app.api import common
-from app.config import plan
+from app.config import limits, plan
 from app.db import system_session
 from app.main import app
 from app.models import Admin, Allowance, Business, LedgerEntry, Payment, Send, SmtpAccount, User
@@ -59,6 +59,9 @@ def clean(database, monkeypatch):
     outbox = []
     monkeypatch.setattr(tasks.system_email, "delay", lambda *a: outbox.append(a))
     monkeypatch.setattr(tasks.send_account, "delay", lambda *a: None)
+    # No waiting between emails, except in the tests that are about it.
+    monkeypatch.setitem(limits(), "send_gap_min_seconds", 0)
+    monkeypatch.setitem(limits(), "send_gap_max_seconds", 0)
     return outbox
 
 
@@ -146,7 +149,7 @@ class Tenant:
             s.add(pay)
             a = SmtpAccount(id=uuid4(), business_id=b.id, label="Main", from_name=name, from_email=f"billing@{slug}.example.com",
                             host="127.0.0.1", port=port, security="none", username="u", password_enc=encrypt("smtp-secret-pw"),
-                            daily_limit=10000, status="ok")
+                            daily_limit=10000, status="ok", spf="pass", dkim="pass", dmarc="pass")
             s.add(a)
             s.flush()
             ledger.lock_business(s, b.id)
