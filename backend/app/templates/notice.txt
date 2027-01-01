@@ -1,4 +1,6 @@
 {% autoescape false %}
+{{ business }}
+
 {{ heading }}
 
 {% for line in lines %}
@@ -14,11 +16,9 @@
 {{ url }}
 
 {% endif %}
-{{ business }}
-{{ contact }}
-{% if address %}
-{{ address }}
-{% endif %}
+Questions? Contact {{ business }} at {{ contact }}.{% if address %} {{ address }}{% endif %}
 
-To stop emails from {{ business }}: {{ optout }}
+
+Stop emails from {{ business }}:
+{{ optout }}
 {% endautoescape %}
