@@ -1,11 +1,22 @@
 {% autoescape false %}
 Hello {{ inv.client.name }},
 
-{{ inv.business.name }} has sent you invoice {{ inv.number }} for {{ inv.total|money }}.
+{{ inv.business.name }} has sent you invoice {{ inv.number }} for {{ inv.total|money(inv.currency) }}.
 {% if inv.due_date %}
 It is due on {{ inv.due_date|nice_date }}.
 {% endif %}
 
+{% if inv.tax is defined and inv.tax.in_email %}
+Amount before tax: {{ inv.tax.taxable|money(inv.currency) }}
+{% for p in inv.tax.parts %}
+{{ p.name }}: {{ p.amount|money(inv.currency) }}
+{% endfor %}
+To pay: {{ inv.total|money(inv.currency) }}
+{% if inv.tax.reverse_charge %}
+The tax is payable by you under reverse charge. It is not part of the amount to pay here.
+{% endif %}
+
+{% endif %}
 View and pay the invoice:
 {{ url }}
 

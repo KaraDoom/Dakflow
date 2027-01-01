@@ -16,6 +16,9 @@ export function CsvSteps({ path, sample, children }: { path: string; sample?: Re
   const check = () => run(async () => setPreview(await api("POST", `${path}/preview`, { content: file.content, mapping: map })));
   const again = <Button onClick={() => { clear(); setFile(null); setPreview(null); }}>Choose another file</Button>;
   const bad = preview?.rows.filter((r: any) => r.errors.length) ?? [], good = preview?.rows.filter((r: any) => !r.errors.length) ?? [];
+  const pick = (f: any) => <Field key={f.name} label={f.label} optional={!f.required} help={map[f.name] && file.sample[0][map[f.name]] ? `First row: ${file.sample[0][map[f.name]]}` : undefined}>
+    <select value={map[f.name] ?? ""} onChange={(e) => setMap({ ...map, [f.name]: e.target.value })}>
+      <option value="">{f.required ? "Choose a column" : "Not in my file"}</option>{file.headers.map((h: string) => <option key={h}>{h}</option>)}</select></Field>;
   return <>
     <ErrorNote error={error} />
     {!file && <div className="form">
@@ -23,9 +26,9 @@ export function CsvSteps({ path, sample, children }: { path: string; sample?: Re
       {sample}</div>}
     {file && !preview && <div className="form">
       <p>{file.name} has {count(file.rows)} rows. Check that each field uses the right column.</p>
-      {file.fields.map((f: any) => <Field key={f.name} label={f.label} optional={!f.required} help={map[f.name] && file.sample[0][map[f.name]] ? `First row: ${file.sample[0][map[f.name]]}` : undefined}>
-        <select value={map[f.name] ?? ""} onChange={(e) => setMap({ ...map, [f.name]: e.target.value })}>
-          <option value="">{f.required ? "Choose a column" : "Not in my file"}</option>{file.headers.map((h: string) => <option key={h}>{h}</option>)}</select></Field>)}
+      {file.fields.filter((f: any) => !f.tax).map(pick)}
+      {file.fields.some((f: any) => f.tax) && <details open={file.fields.some((f: any) => f.tax && file.mapping[f.name])}><summary>Tax columns (optional)</summary>
+        <div className="form"><p className="help">A row without a tax rate has no tax. Use the CGST, SGST and IGST columns only for Indian GST.</p>{file.fields.filter((f: any) => f.tax).map(pick)}</div></details>}
       <div className="row"><Button main busy={busy} onClick={check}>Check rows</Button>{again}</div></div>}
     {preview && children({ preview, good, bad, body: { content: file.content, mapping: map }, nav: <><Button onClick={() => setPreview(null)}>Change columns</Button>{again}</> })}
   </>;

@@ -114,7 +114,14 @@ Make a backup every day and keep it on another machine. `docker compose down -v`
 
 ## Good to know
 
-- DakFlow makes **non-GST invoices only**.
+- **Tax is off until someone enters a rate.** An invoice without a tax rate looks and is numbered as before.
+- **Plain tax** is what every business starts with: any name, such as VAT or Sales tax, and any rate.
+- **Indian GST** is used only when it is chosen: as the usual tax in Settings, on one invoice, or by CGST, SGST or IGST columns in a CSV.
+  It needs a GSTIN and rupees. GST invoices are called "Tax Invoice" and have their own numbers, such as `GST/26-27/0001`.
+- The GSTIN check finds typing mistakes. It cannot tell if a GSTIN is active.
+- GST rates are in `backend/settings/plans.json` under `gst_rates`. Ask an accountant to check them.
+- Not included: government e-invoicing (IRN), credit notes, bills of supply, exports, and currencies without exactly two decimals, such as the yen.
+- Each business has one currency, set in Settings. The UPI button and code appear on rupee invoices only.
 - Customers connect with a server name and password (SMTP) on port 465, 587 or 2525. Gmail needs an app password. Microsoft 365 is not promised.
 - "Accepted by server" does not mean delivered. If a result is unclear, DakFlow asks the customer and does not send again.
 - An address sends one email every 5 to 20 seconds, so 50 emails take about 10 minutes. Appointment reminders go first, then other appointment emails.
@@ -142,7 +149,7 @@ cd backend && python -m venv .venv && . .venv/bin/activate && pip install -r req
 Browser tests need Playwright and a fresh test copy (part 2, with the admin's password link still unused):
 
 ```
-SMTP_HOST=mailpit node e2e/phase1.mjs && SMTP_HOST=mailpit node e2e/phase2.mjs
+SMTP_HOST=mailpit node e2e/phase1.mjs && SMTP_HOST=mailpit node e2e/phase2.mjs && node e2e/tax.mjs
 ```
 
 `e2e/sample.mjs` checks the sample: `cd frontend && VERCEL=1 npm run build && VERCEL=1 npx next start -p 3100`, then `node e2e/sample.mjs`.

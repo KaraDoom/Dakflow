@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Button, ErrorNote, Field, Head, Note } from "@/components/ui";
+import { Button, ErrorNote, Field, Head } from "@/components/ui";
 import { api, useAction, useApi } from "@/lib/api";
 import { count, price } from "@/lib/format";
 
@@ -14,7 +14,6 @@ export default function Apply() {
   if (done) return <main className="container pub stack"><Head title="We have your application" /><p>We will call or email you to talk about your business and the payment. Then we create your account.</p></main>;
   return <main className="container pub stack">
     <Head title="Apply for an account" sub="We check every business before we open an account." />
-    <Note kind="warn"><span><strong>Non-GST invoices only.</strong> DakFlow cannot make tax invoices. If your business charges GST, it is not right for you yet.</span></Note>
     <form className="form" noValidate onSubmit={(e) => { e.preventDefault(); setMiss(!f.gst); if (!f.gst) return; run(async () => { const { gst, ...rest } = f; await api("POST", "/public/applications", { ...rest, gst_registered: gst === "yes" }); setDone(true); window.scrollTo(0, 0); }); }}>
       <Field label="Business name" error={wrong("business_name")}><input {...on("business_name")} autoComplete="organization" /></Field>
       <Field label="Your name" error={wrong("contact_name")}><input {...on("contact_name")} autoComplete="name" /></Field>
@@ -22,7 +21,7 @@ export default function Apply() {
         <Field label="Phone" error={wrong("phone")}><input {...on("phone")} type="tel" autoComplete="tel" /></Field></div>
       <div className="two"><Field label="City" optional><input {...on("city")} autoComplete="address-level2" /></Field><Field label="Website" optional><input {...on("website")} autoComplete="url" /></Field></div>
       <Field label="What does your business do?" error={wrong("about")}><textarea {...on("about")} /></Field>
-      <fieldset className="field"><legend>Is your business registered for GST?</legend>
+      <fieldset className="field"><legend>Is your business registered for tax, such as GST or VAT?</legend>
         <label className="check"><input type="radio" name="gst" checked={f.gst === "no"} onChange={() => setF({ ...f, gst: "no" })} /><span>No</span></label>
         <label className="check"><input type="radio" name="gst" checked={f.gst === "yes"} onChange={() => setF({ ...f, gst: "yes" })} /><span>Yes</span></label>
         {miss && !f.gst && <p className="help help--error" role="alert">Choose yes or no.</p>}</fieldset>

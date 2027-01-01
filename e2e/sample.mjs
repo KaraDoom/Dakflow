@@ -31,6 +31,10 @@ await go(`app/invoices/${invoice}`); await press("Mark as paid"); await page.get
 check(true, "an invoice: create, edit, send, open as the client, mark as paid");
 await go("app/invoices/upload"); await upload("CSV file", "c.csv", "text/csv", "Customer,Email,Item,Qty,Rate\nMine One,one@example.org,Tiffin,2,\"1,000\"\nMine Two,two@example.org,Tiffin,1,50\nBad,nope,Tiffin,1,abc\n");
 await press("Check rows"); await see("1 row needs fixing"); await press("Create 2 drafts and skip 1"); await press("Send 2 invoices"); await page.getByRole("heading", { name: "Invoices queued" }).waitFor(); await go("app/invoices"); await see("Mine One"); await see("₹2,000.00"); check(true, "an invoice CSV file is really read");
+const exact = (name) => page.getByLabel(name, { exact: true });
+await go("app/invoices/new"); await exact("Name").fill("Tax Client"); await exact("Email").fill("x@example.org"); await exact("Description").fill("Work"); await page.getByLabel("Price").fill("100"); await exact("Tax (%)").fill("10"); await see("₹110.00");
+await exact("Tax type").selectOption("gst"); await exact("Tax (%)").selectOption("18"); await exact("Place of supply").selectOption("27"); await press("Save and review"); await page.getByRole("heading", { name: /^Invoice GST\// }).waitFor(); await see("CGST"); await see("₹118.00"); check(true, "plain tax, and a GST invoice with its own number");
+await go("app/invoices/upload"); await page.getByLabel("CSV file").setInputFiles(new URL("../frontend/public/demo/invoices.csv", import.meta.url).pathname); await press("Check rows"); await see("₹17,700.00"); await press("Create 3 drafts"); await page.getByRole("heading", { name: "3 drafts created" }).waitFor(); check(true, "the sample CSV file works, with tax and GST");
 
 // Appointments
 await go("app/appointments/settings"); await page.getByLabel("Service name").fill("Menu tasting"); await page.getByLabel("Length in minutes").fill("60"); await press("Add service"); await page.locator("li, tr", { hasText: "Menu tasting" }).first().waitFor();

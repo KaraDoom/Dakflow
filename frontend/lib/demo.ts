@@ -2,6 +2,7 @@
 // and changes stay in this browser. The real app never loads this file.
 import { pictureKey } from "./files";
 import { addDays, dayIn, fromPaise, lineTotal } from "./format";
+import { placeOf, rate, STATES, workOut } from "./tax";
 
 type Row = Record<string, any>;
 const today = dayIn(new Date());
@@ -14,7 +15,47 @@ let last = 100;
 const newId = () => `s${++last}`;
 class DemoError extends Error { constructor(message: string, public status = 400) { super(message); } }
 
-const biz: Row = { name: "Example Studio", email: "hello@example.com", phone: "+91 90000 00000", address: "12 Sample Street\nPune 411001", upi_id: "", payment_link: "https://example.com/pay", invoice_prefix: "INV-", next_invoice_number: 48, has_logo: false };
+const biz: Row = { name: "Example Studio", email: "hello@example.com", phone: "+91 90000 00000", address: "12 Sample Street\nPune 411001", upi_id: "", payment_link: "https://example.com/pay", invoice_prefix: "INV-", next_invoice_number: 48, has_logo: false,
+  currency: "INR", default_tax: "tax", gstin: "27ABCDE1234F1Z0", state_code: "27", tax_name: "Tax", tax_number: "", tax_invoice_prefix: "GST/", next_tax_invoice_number: 1, email_shows_tax: false };
+const GST_RATES = ["0", "0.25", "1.5", "3", "5", "12", "18", "40"];
+const CURRENCIES = [["INR", "Indian rupee"], ["USD", "US dollar"], ["EUR", "Euro"], ["GBP", "British pound"], ["AED", "UAE dirham"], ["AUD", "Australian dollar"], ["CAD", "Canadian dollar"], ["SGD", "Singapore dollar"]].map(([code, name]) => ({ code, name }));
+const taxYear = (day: string) => { const y = Number(day.slice(2, 4)) - (day.slice(5, 7) < "04" ? 1 : 0); return `${String(y).padStart(2, "0")}-${String((y + 1) % 100).padStart(2, "0")}`; };
+/** What is wrong with a GSTIN, in the words of the server. */
+function gstinProblem(v: string, label: string): string {
+  if (v.length !== 15) return `${label} must have 15 characters, but this one has ${v.length}.`;
+  if (!/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(v) || !STATES[v.slice(0, 2)]) return `${label} is not valid. It should look like 27ABCDE1234F1Z5.`;
+  const code = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ", total = [...v.slice(0, 14)].reduce((a, c, n) => { const p = code.indexOf(c) * (n % 2 + 1); return a + Math.floor(p / 36) + p % 36; }, 0);
+  return code[(36 - total % 36) % 36] === v[14] ? "" : `${label} is not valid. One of its characters is wrong.`;
+}
+/** Checks and calculates an invoice like the server, with fewer rules. */
+function taxed(f: Row): Row {
+  const type = f.tax_type || biz.default_tax, client_tax_id = (f.client_tax_id ?? "").trim().toUpperCase(), rates = f.items.map((i: Row) => rate(i.tax_rate));
+  if (rates.includes(null)) throw new DemoError("Tax rate must be a number between 0 and 100.");
+  const on = rates.some(Boolean), gst = on && type === "gst";
+  if (gst) {
+    if (!biz.gstin) throw new DemoError("Only a business with a GSTIN can charge GST. Add your GSTIN in Settings, or use plain tax.");
+    const wrong = client_tax_id && gstinProblem(client_tax_id, "Client GSTIN"), odd = f.items.find((i: Row) => i.tax_rate && !GST_RATES.includes(i.tax_rate));
+    if (wrong) throw new DemoError(wrong);
+    if (odd) throw new DemoError(`Tax rate ${odd.tax_rate}% is not a GST rate. Use one of: ${GST_RATES.join(", ")}.`);
+    if (client_tax_id && f.items.some((i: Row) => !i.hsn)) throw new DemoError("HSN/SAC is empty. It is needed when the client has a GSTIN.");
+    if (!placeOf({ ...f, client_tax_id })) throw new DemoError("Place of supply is empty. Choose the state where the client gets the goods or service.");
+    if (f.reverse_charge && f.prices_include_tax) throw new DemoError("With reverse charge, prices cannot include tax. Enter prices without tax.");
+  }
+  const items = f.items.map((x: Row) => ({ ...x, tax_rate: x.tax_rate || "0", hsn: gst ? x.hsn ?? "" : "", amount: fromPaise(lineTotal(x.quantity, x.unit_price) ?? 0n) }));
+  const details = on ? { client_tax_id, place_of_supply: gst ? placeOf({ ...f, client_tax_id }) : "", reverse_charge: gst && !!f.reverse_charge, prices_include_tax: !!f.prices_include_tax } : { client_tax_id: "", place_of_supply: "", reverse_charge: false, prices_include_tax: false };
+  return { ...details, items, currency: biz.currency, tax_type: on ? type : "", ...workOut(biz, { ...f, ...details, items, tax_type: type }) };
+}
+const numberFor = (i: Row) => i.tax_type === "gst" ? `${biz.tax_invoice_prefix}${taxYear(i.issue_date)}/${String(biz.next_tax_invoice_number++).padStart(4, "0")}` : `${biz.invoice_prefix}${String(biz.next_invoice_number++).padStart(4, "0")}`;
+/** A new draft, or a changed one. It gets a new number when it moves between GST and other invoices. */
+function saveInvoice(f: Row, old?: Row): Row {
+  if (!f.client_name || !f.client_email) throw new DemoError("Enter the client’s name and email.");
+  const part = taxed(f), i = old ?? { ...invoice(0, "draft", 0), id: newId(), number: "", notes: "" };
+  const moved = !old || (old.tax_type === "gst") !== (part.tax_type === "gst");
+  Object.assign(i, f, part);
+  if (moved) i.number = numberFor(i);
+  if (!old) invoices.unshift(i);
+  return i;
+}
 const smtp: Row[] = [
   { id: "m1", label: "Studio email", from_name: "Example Studio", from_email: "hello@example.com", host: "smtp.example.com", port: 465, security: "ssl", username: "hello@example.com", daily_limit: 200, status: "ok", status_detail: "", tested_at: at(-12), spf: "pass", dkim: "pass", dmarc: "missing", checked_at: at(-12), check_waiting: false, check_problem: "", verified: false, free_address: false, today_limit: 10, limit_reached: false, reminders_today: 1, needs_bounce_inbox: false,
     dns_fixes: [{ check: "dmarc", text: "Add this record.", remove: [], records: [{ type: "TXT", name: "_dmarc", full_name: "_dmarc.example.com", value: "v=DMARC1; p=none" }] }], pause_reason: "", imap_host: "imap.example.com", imap_port: 993, imap_username: "hello@example.com", imap_status: "ok", imap_detail: "", paused_until: null, sent_today: 6, waiting: 3 },
@@ -25,12 +66,16 @@ const CLIENTS: [string, string][] = [["Asha Rao", "asha@example.org"], ["Bright 
 const WORK = [["Shop photography, one day", "1", "15000.00"], ["Edited pictures", "14", "250.00"], ["Family portrait session", "1", "6500.00"], ["Menu design", "2", "2250.50"]];
 const invoice = (n: number, status: string, days: number, paid = false): Row => {
   const [client_name, client_email] = CLIENTS[n % CLIENTS.length], items = [WORK[n % 4], ...(n % 2 ? [WORK[(n + 1) % 4]] : [])].map(([description, quantity, unit_price]) => ({ description, quantity, unit_price, amount: fromPaise(lineTotal(quantity, unit_price)!) }));
-  const number = `INV-${String(n).padStart(4, "0")}`, id = `i${n}`;
+  // A mix: GST to another state, GST in the same state, plain tax, and no tax.
+  const kind = ({ 46: ["gst", "29"], 44: ["gst", "27"], 42: ["tax", ""], 40: ["gst", "27"] } as Record<number, string[]>)[n];
+  const part = taxed({ tax_type: kind?.[0] ?? "tax", place_of_supply: kind?.[1] ?? "", items: items.map((i) => ({ ...i, hsn: "9983", tax_rate: !kind ? "" : kind[0] === "gst" ? "18" : "10" })) });
+  const number = kind?.[0] === "gst" ? `GST/${taxYear(addDays(today, -days))}/${String(n - 38).padStart(4, "0")}` : `INV-${String(n).padStart(4, "0")}`, id = `i${n}`;
   const sends = status === "draft" ? [] : [send("invoice", number, id, client_email, at(-days, "11:20"),
     status === "failed" ? { status: "failed", code: 550, response: "5.1.1 This mailbox does not exist" } : status === "unknown" ? { status: "unknown", code: null, response: "Connection lost before the server answered" } : status === "queued" ? { status: "queued", code: null, response: "", attempts: 0 } : {})];
-  return { id, number, status, payment_status: paid ? "paid" : "unpaid", client_name, client_email, issue_date: addDays(today, -days), due_date: addDays(today, 14 - days), total: sum(items.map((i) => ({ total: i.amount }))), taken_down: false, client_address: "Pune", notes: "Thank you for your business.", paid_on: paid ? addDays(today, 3 - days) : null, items, sends, blocked: null };
+  return { id, number, status, payment_status: paid ? "paid" : "unpaid", client_name, client_email, issue_date: addDays(today, -days), due_date: addDays(today, 14 - days), taken_down: false, client_address: "Pune", notes: "Thank you for your business.", paid_on: paid ? addDays(today, 3 - days) : null, ...part, sends, blocked: null };
 };
 const invoices = [invoice(47, "draft", 0), invoice(46, "sent", 1), invoice(45, "unknown", 2), invoice(44, "sent", 3), invoice(43, "failed", 5), invoice(42, "sent", 8, true), invoice(41, "sent", 11, true), invoice(40, "sent", 15), invoice(39, "sent", 19, true), invoice(38, "sent", 24, true)];
+biz.next_tax_invoice_number = 9; // after the made-up ones above
 
 const calendar: Row = { enabled: true, timezone: "Asia/Kolkata", smtp_account_id: "m1", hours: [...Array(5).fill([["10:00", "13:00"], ["14:00", "18:00"]]), [["10:00", "14:00"]], []], taken_down: false, captcha_ready: true,
   services: [{ id: "v1", name: "Portrait session", minutes: 60, active: true }, { id: "v2", name: "First meeting", minutes: 30, active: true }], blocked: [{ day: addDays(today, 9), note: "Holiday" }] };
@@ -62,14 +107,14 @@ const payments = [pay("p1", "Example Studio", "growth", "599.00", 11), pay("p2",
 const customers: Row[] = [["c1", "Example Studio", "Growth", "active", 10], ["c2", "Bright Bakery", "Starter", "active", 50], ["c3", "Lotus Events", "Business", "active", 400], ["c4", "Old Market Traders", null, "suspended", 50]].map(([id, name, plan, status, daily_limit]) => ({ id, name, email: `owner@${String(name).toLowerCase().replace(/\W/g, "")}.example`, status, daily_limit, signed_up: true, plan, plan_ends_at: plan ? at(19) : null, created_at: at(-60) }));
 const applications: Row[] = [
   { id: "n1", business_name: "Sunrise Yoga", contact_name: "Ritu", email: "ritu@example.org", phone: "+91 90000 00021", city: "Nashik", website: "", about: "Yoga classes. We want to send class bookings and monthly invoices.", email_provider: "Gmail", plan_code: "starter", gst_registered: false, status: "new", notes: "", business_id: null, created_at: at(-1, "09:40") },
-  { id: "n2", business_name: "Kite Tutors", contact_name: "Arjun", email: "arjun@example.org", phone: "+91 90000 00022", city: "Pune", website: "", about: "Home tuition for school students.", email_provider: "Zoho", plan_code: "", gst_registered: true, status: "contacted", notes: "GST registered. Told them that invoices are non-GST only.", business_id: null, created_at: at(-4, "16:15") }];
+  { id: "n2", business_name: "Kite Tutors", contact_name: "Arjun", email: "arjun@example.org", phone: "+91 90000 00022", city: "Pune", website: "", about: "Home tuition for school students.", email_provider: "Zoho", plan_code: "", gst_registered: true, status: "contacted", notes: "Registered for GST. Wants CGST and SGST on invoices.", business_id: null, created_at: at(-4, "16:15") }];
 const reports: Row[] = [{ id: "r1", page_url: "https://dakflow.example/v/sample", reason: "spam", details: "I do not know this business.", reporter_email: "", status: "open", at: at(-1, "20:05"), business_id: "c3", business: "Lotus Events", page_kind: "invitation", taken_down: false, take_down_url: "/admin/pages/invitation/r1/take-down" }];
 
 const find = (rows: Row[], id: string): Row => { const row = rows.find((r) => r.id === id); if (!row) throw new DemoError("Not found. Changes in the sample stay in the browser where you made them.", 404); return row; };
 const past = (r: Row) => r.starts_at <= new Date().toISOString();
 const totals = (e: Row) => { const n = (a: string) => e.guests.filter((g: Row) => g.answer === a); return { yes: n("yes").length, maybe: n("maybe").length, no: n("no").length, coming: n("yes").reduce((a: number, g: Row) => a + g.guests, 0) }; };
 const pick = (r: Row, ...keys: string[]) => Object.fromEntries(keys.map((k) => [k, r[k]]));
-const invoiceRow = (i: Row) => pick(i, "id", "number", "status", "payment_status", "client_name", "client_email", "issue_date", "due_date", "total", "taken_down");
+const invoiceRow = (i: Row) => pick(i, "id", "number", "status", "payment_status", "client_name", "client_email", "issue_date", "due_date", "total", "currency", "taken_down");
 const apptRow = (a: Row) => ({ ...pick(a, "id", "service", "starts_at", "ends_at", "status", "client_name", "client_email", "client_phone", "source", "requested_start", "email_problem", "taken_down"), past: past(a) });
 const eventRow = (e: Row) => ({ ...pick(e, "id", "title", "starts_at", "place", "rsvp_open", "taken_down"), past: past(e), totals: totals(e) });
 const company = () => pick(biz, "name", "address", "phone", "email");
@@ -103,7 +148,9 @@ const move = (a: Row, start: string) => { Object.assign(a, { starts_at: start, e
 
 // --- CSV files are really read, with simpler checks than on the server.
 const FIELDS: Record<string, [string, string, boolean, RegExp][]> = {
-  "/csv": [["client_name", "Client name", true, /name|client|customer/i], ["client_email", "Client email", true, /mail/i], ["description", "Description", true, /desc|item|work|service|product/i], ["quantity", "Quantity", false, /qty|quantity/i], ["unit_price", "Price", true, /price|rate|amount/i]],
+  "/csv": [["client_name", "Client name", true, /name|client|customer/i], ["client_email", "Client email", true, /mail/i], ["description", "Description", true, /desc|item|work|service|product/i], ["quantity", "Quantity", false, /qty|quantity/i], ["unit_price", "Price", true, /^(?!.*(tax|gst|vat|include)).*(price|rate|amount)/i],
+    ["tax_rate", "Tax rate (%)", false, /^(tax|gst|vat)( rate)?( ?\(?%\)?)?$/i], ["cgst", "CGST (%)", false, /cgst/i], ["sgst", "SGST (%)", false, /sgst/i], ["igst", "IGST (%)", false, /igst/i], ["prices_include_tax", "Prices include tax", false, /include/i],
+    ["client_tax_id", "Client tax number", false, /gstin|tax number|gst n|vat n/i], ["place_of_supply", "Place of supply", false, /supply|state/i], ["hsn", "HSN/SAC", false, /hsn|sac/i], ["reverse_charge", "Reverse charge", false, /reverse/i]],
   "/appointments/csv": [["client_name", "Client name", true, /name|client|customer/i], ["client_email", "Client email", true, /mail/i], ["service", "Service", true, /service|treatment|type/i], ["date", "Date", true, /date|day/i], ["time", "Time", true, /time/i]] };
 function table(text: string): string[][] {
   const rows: string[][] = [[]]; let cell = "", quoted = false;
@@ -123,7 +170,7 @@ async function readCsv(kind: string, form: FormData) {
   if (!rows.length) throw new DemoError("The file needs a row of column names and at least one row below it.");
   const mapping: Record<string, string> = {};
   for (const [field, , , looks] of [...FIELDS[kind]].sort((x) => x[0] === "client_name" ? 1 : -1)) { const h = headers.find((x) => looks.test(x) && !Object.values(mapping).includes(x)); if (h) mapping[field] = h; }
-  return { content, headers, rows: rows.length, sample: rows.slice(0, 3).map((x) => Object.fromEntries(headers.map((h, n) => [h, x[n] ?? ""]))), mapping, fields: FIELDS[kind].map(([name, label, required]) => ({ name, label, required })) };
+  return { content, headers, rows: rows.length, sample: rows.slice(0, 3).map((x) => Object.fromEntries(headers.map((h, n) => [h, x[n] ?? ""]))), mapping, fields: FIELDS[kind].map(([name, label, required], n) => ({ name, label, required, tax: kind === "/csv" && n > 4 })) };
 }
 function checkCsv(kind: string, b: any): Row[] {
   const [headers, ...rows] = table(b.content), missing = FIELDS[kind].filter((f) => f[2] && !b.mapping[f[0]]).map((f) => f[1]);
@@ -135,7 +182,16 @@ function checkCsv(kind: string, b: any): Row[] {
     if (kind === "/csv") {
       const quantity = v.quantity || "1", unit_price = v.unit_price.replace(/[₹,\s]/g, ""), amount = lineTotal(quantity, unit_price);
       if (amount === null && v.unit_price) errors.push("Quantity or price is not a plain number.");
-      return { ...v, row, errors, quantity, unit_price, issue_date: today, due_date: null, total: fromPaise(amount ?? 0n), blocked: false };
+      const bare = (k: string) => v[k].replace(/\s*%$/, ""), split = !!(bare("cgst") || bare("sgst") || bare("igst")), yes = (k: string) => /^(y|yes|true|1)$/i.test(v[k]);
+      if (split && bare("cgst") !== bare("sgst")) errors.push("CGST and SGST must have the same rate.");
+      const whole = ["cgst", "sgst", "igst"].reduce((a, k) => a + (rate(v[k]) ?? 200000n), 0n), place = v.place_of_supply, tax_type = split ? "gst" : biz.default_tax;
+      const code = STATES[place.padStart(2, "0")] ? place.padStart(2, "0") : Object.keys(STATES).find((c) => STATES[c].toLowerCase() === place.toLowerCase()) ?? "";
+      if (place && !code && tax_type === "gst") errors.push(`Place of supply “${place}” is not a state or union territory of India.`);
+      const form = { client_name: v.client_name, client_email: v.client_email, client_address: "", notes: "", issue_date: today, due_date: null, tax_type, client_tax_id: v.client_tax_id, reverse_charge: yes("reverse_charge"), prices_include_tax: yes("prices_include_tax"),
+        place_of_supply: code || (split && bare("cgst") && !v.client_tax_id ? biz.state_code : ""), items: [{ description: v.description, quantity, unit_price, hsn: v.hsn, tax_rate: split ? (Number(whole) / 1000).toString() : bare("tax_rate") }] };
+      let total = fromPaise(amount ?? 0n);
+      if (!errors.length) try { total = taxed(form).total; } catch (e) { errors.push((e as Error).message); }
+      return { ...v, row, errors, quantity, unit_price, issue_date: today, due_date: null, tax_rate: form.items[0].tax_rate || "0", total, form, blocked: false };
     }
     const s = calendar.services.find((y: Row) => y.active && y.name.toLowerCase() === v.service.toLowerCase()), d = v.date.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/), t = v.time.match(/^(\d{1,2})[:.]?(\d{2})?\s*(am|pm)?$/i), warnings: string[] = [];
     if (v.service && !s) errors.push(`There is no service called “${v.service}”.`);
@@ -176,10 +232,10 @@ const GET: [RegExp, (m: string[], q: URLSearchParams) => any][] = [
     const coming = appointments.filter((a) => !past(a) && a.status !== "cancelled").sort((a, b) => a.starts_at.localeCompare(b.starts_at)), unpaid = invoices.filter((i) => i.status === "sent" && i.payment_status === "unpaid");
     return { missed_reminders: coming.flatMap((a) => a.sends.filter((x: Row) => x.kind === "reminder" && x.status === "failed").map((x: Row) => ({ id: a.id, client: a.client_name, phone: a.client_phone, starts_at: a.starts_at, why: x.response }))),
       time_requests: coming.filter((a) => a.requested_start).length, coming: coming.slice(0, 5).map((a) => pick(a, "id", "service", "client_name", "starts_at", "status")), timezone: calendar.timezone, unclear: allSends().filter((x) => x.status === "unknown").length,
-      usage: usage(), unpaid: unpaid.length, unpaid_total: sum(unpaid), counts: invoices.reduce<Row>((a, i) => ({ ...a, [i.status]: (a[i.status] ?? 0) + 1 }), {}), smtp_ready: true, smtp_count: 1, smtp_problem: null, paused_batches: 0, details_ready: true, daily_limit: 10, sent_today: 6, recent: invoices.slice(0, 6).map(invoiceRow) };
+      usage: usage(), unpaid: unpaid.length, unpaid_totals: [...new Set(unpaid.map((i) => i.currency))].map((currency) => ({ currency, total: sum(unpaid.filter((i) => i.currency === currency)) })), counts: invoices.reduce<Row>((a, i) => ({ ...a, [i.status]: (a[i.status] ?? 0) + 1 }), {}), smtp_ready: true, smtp_count: 1, smtp_problem: null, paused_batches: 0, details_ready: true, daily_limit: 10, sent_today: 6, recent: invoices.slice(0, 6).map(invoiceRow) };
   }],
   [/^\/usage$/, () => ({ usage: usage(), more: false, history: [...allSends().slice(0, 12).map((x, n) => ({ id: n + 2, at: x.at, kind: x.status === "queued" ? "hold" : x.status === "failed" ? "release" : "deduct", available: x.status === "queued" ? -1 : x.status === "failed" ? 1 : 0, held: 0, used: 0, note: "", about: x.about })), { id: 1, at: at(-11), kind: "grant", available: 3000, held: 0, used: 0, note: "Growth plan, month 1", about: null }], payments: [payments[0]] })],
-  [/^\/settings$/, () => ({ ...biz })], [/^\/smtp$/, () => smtp],
+  [/^\/settings$/, () => ({ ...biz, gst_rates: GST_RATES, currencies: CURRENCIES, tax_year: taxYear(today) })], [/^\/smtp$/, () => smtp],
   [/^\/emails$/, (_, q) => { const s = q.get("status"); return { ...list(allSends().filter((x) => !s || (s === "bounced" ? x.bounced_at : x.status === s))), batches: [] }; }],
   [/^\/invoices$/, (_, q) => { const s = q.get("status"); return list(invoices.filter((i) => matches(i, q.get("q") ?? "", "number", "client_name", "client_email") && (!s || i.status === s || (i.payment_status === s && i.status !== "draft"))).map(invoiceRow)); }],
   [/^\/invoices\/([^/]+)$/, ([, id]) => { const i = find(invoices, id); return { ...i, url: ["draft", "failed"].includes(i.status) ? null : link(`/i/${i.id}`), can_edit: ["draft", "failed"].includes(i.status), can_delete: !i.sends.length }; }],
@@ -191,7 +247,7 @@ const GET: [RegExp, (m: string[], q: URLSearchParams) => any][] = [
   [/^\/invitations\/([^/]+)$/, ([, id]) => { const e = find(invitations, id); return { ...eventRow(e), ...pick(e, "message", "has_image", "emails", "problems"), url: link(`/v/${e.id}`) }; }],
   [/^\/invitations\/([^/]+)\/guests$/, ([, id], q) => { const e = find(invitations, id); return { title: e.title, totals: totals(e), ...list(e.guests.filter((g: Row) => !q.get("answer") || g.answer === q.get("answer"))) }; }],
   [/^\/public\/site$/, () => ({ legal_name: "", legal_address: "", support_email: "support@example.com", support_phone: "", plans: PLANS })],
-  [/^\/public\/invoices\/(.+)$/, ([, id]) => { const i = find(invoices, id); return { ...pick(i, "number", "issue_date", "due_date", "notes", "total", "items"), client: { name: i.client_name, email: i.client_email, address: i.client_address }, business: { ...company(), upi_id: "", payment_link: biz.payment_link, logo: biz.has_logo ? localStorage.getItem(pictureKey("logo")) ?? "" : "" }, paid: i.payment_status === "paid", upi_url: "", upi_qr: "" }; }],
+  [/^\/public\/invoices\/(.+)$/, ([, id]) => { const i = find(invoices, id); return { ...pick(i, "number", "issue_date", "due_date", "notes", "total", "items", "currency", "tax"), client: { name: i.client_name, email: i.client_email, address: i.client_address }, business: { ...company(), upi_id: "", payment_link: biz.payment_link, logo: biz.has_logo ? localStorage.getItem(pictureKey("logo")) ?? "" : "" }, paid: i.payment_status === "paid", upi_url: "", upi_qr: "" }; }],
   [/^\/public\/appointments\/([^/]+)$/, ([, id]) => { const a = find(appointments, id); return { business: company(), timezone: calendar.timezone, ...pick(a, "service", "starts_at", "ends_at", "status", "requested_start"), past: past(a) }; }],
   [/^\/public\/appointments\/([^/]+)\/times$/, ([, id], q) => ({ days: free(find(appointments, id).minutes, q.get("first") ?? today, 7) })],
   [/^\/public\/booking\/([^/]+)$/, () => ({ business: company(), timezone: calendar.timezone, open: calendar.enabled, captcha_key: "", days_ahead: 60, services: calendar.services.filter((s: Row) => s.active).map((s: Row) => pick(s, "id", "name", "minutes")) })],
@@ -212,17 +268,21 @@ const GET: [RegExp, (m: string[], q: URLSearchParams) => any][] = [
 const done = { ok: true };
 const POST: [RegExp, (m: string[], b: any) => any][] = [
   [/^POST \/admin\/auth\/login$/, () => ({ needs_setup: false })],
-  [/^POST \/invoices$/, (_, b) => { const f = b.invoice; if (!f.client_name || !f.client_email) throw new DemoError("Enter the client’s name and email."); const i = invoice(biz.next_invoice_number++, "draft", 0), items = f.items.map((x: Row) => ({ ...x, amount: fromPaise(lineTotal(x.quantity, x.unit_price) ?? 0n) })); Object.assign(i, f, { items, total: sum(items.map((x: Row) => ({ total: x.amount }))) }); invoices.unshift(i); return { id: i.id }; }],
-  [/^PUT \/invoices\/(.+)$/, ([, id], b) => { const items = b.items.map((x: Row) => ({ ...x, amount: fromPaise(lineTotal(x.quantity, x.unit_price) ?? 0n) })); Object.assign(find(invoices, id), b, { items, total: sum(items.map((x: Row) => ({ total: x.amount }))) }); return done; }],
+  [/^POST \/invoices$/, (_, b) => ({ id: saveInvoice(b.invoice).id })],
+  [/^PUT \/invoices\/(.+)$/, ([, id], b) => { saveInvoice(b, find(invoices, id)); return done; }],
   [/^DELETE \/invoices\/(.+)$/, ([, id]) => { invoices.splice(invoices.indexOf(find(invoices, id)), 1); return done; }],
   [/^POST \/invoices\/send$/, (_, b) => { for (const id of b.invoice_ids) { const i = find(invoices, id); i.status = "sent"; i.sends.unshift(send("invoice", i.number, i.id, i.client_email, new Date().toISOString(), { response: "Sample only. No email was sent." })); } return { queued: b.invoice_ids.length }; }],
   [/^POST \/invoices\/(.+)\/paid$/, ([, id], b) => { Object.assign(find(invoices, id), { payment_status: b.paid ? "paid" : "unpaid", paid_on: b.paid ? today : null }); return done; }],
   [/^POST (\/csv|\/appointments\/csv)\/read$/, ([, k], b) => readCsv(k, b)],
-  [/^POST (\/csv|\/appointments\/csv)\/preview$/, ([, k], b) => { const rows = checkCsv(k, b); return { rows, total: sum(rows.filter((r) => !r.errors.length && r.total)), timezone: calendar.timezone }; }],
-  [/^POST \/csv\/create$/, (_, b) => ({ ids: checkCsv("/csv", b).filter((r) => !r.errors.length).map((r) => { const i = invoice(biz.next_invoice_number++, "draft", 0); Object.assign(i, pick(r, "client_name", "client_email", "total"), { client_address: "", items: [{ ...pick(r, "description", "quantity", "unit_price"), amount: r.total }] }); invoices.unshift(i); return i.id; }) })],
+  [/^POST (\/csv|\/appointments\/csv)\/preview$/, ([, k], b) => { const rows = checkCsv(k, b); return { rows, currency: biz.currency, total: sum(rows.filter((r) => !r.errors.length && r.total)), timezone: calendar.timezone }; }],
+  [/^POST \/csv\/create$/, (_, b) => ({ ids: checkCsv("/csv", b).filter((r) => !r.errors.length).map((r) => saveInvoice(r.form).id) })],
   [/^POST \/appointments\/csv\/create$/, (_, b) => { const good = checkCsv("/appointments/csv", b).filter((r) => !r.errors.length); good.forEach((r) => book(r, "csv")); return { booked: good.length }; }],
   [/^POST \/emails\/(.+)\/(resolve|cancel)$/, ([, id, what], b) => { const x = allSends().find((s) => s.id === id)!; Object.assign(x, what === "cancel" ? { status: "cancelled", response: "Cancelled by you", not_before: null } : { status: b.was_sent ? "accepted" : "failed", response: b.was_sent ? "Marked as sent by you" : "Marked as not sent by you" }); const i = invoices.find((v) => v.sends.includes(x)); if (i) i.status = x.status === "accepted" ? "sent" : "failed"; return done; }],
-  [/^PUT \/settings$/, (_, b) => Object.assign(biz, b)], [/^PUT \/calendar$/, (_, b) => Object.assign(calendar, b)],
+  [/^PUT \/settings$/, (_, b) => {
+    const gstin = b.gstin.trim().toUpperCase(), wrong = gstin && gstinProblem(gstin, "GSTIN");
+    if (wrong) throw new DemoError(wrong);
+    if (b.default_tax === "gst" && !gstin) throw new DemoError("Only a business with a GSTIN can charge GST. Add your GSTIN first.");
+    return Object.assign(biz, b, { gstin, state_code: gstin.slice(0, 2) || b.state_code, tax_name: b.tax_name.trim() || "Tax" }); }], [/^PUT \/calendar$/, (_, b) => Object.assign(calendar, b)],
   [/^POST \/services$/, (_, b) => { calendar.services.push({ id: newId(), ...b, active: true }); return done; }], [/^PUT \/services\/(.+)$/, ([, id], b) => Object.assign(find(calendar.services, id), b)],
   [/^POST \/blocked-dates$/, (_, b) => { for (let d = b.first; d <= (b.last || b.first); d = addDays(d, 1)) if (!calendar.blocked.some((x: Row) => x.day === d)) calendar.blocked.push({ day: d, note: b.note }); return { already_booked: 0 }; }],
   [/^DELETE \/blocked-dates\/(.+)$/, ([, d]) => { calendar.blocked = calendar.blocked.filter((b: Row) => b.day !== d); return done; }],
@@ -257,7 +317,7 @@ const POST: [RegExp, (m: string[], b: any) => any][] = [
 ];
 
 // --- Saved in this browser, so changes survive a reload and show in other tabs.
-const KEY = "dakflow-sample";
+const KEY = "dakflow-sample-2"; // a new name when the form of the data changes
 const lists = { smtp, invoices, appointments, invitations, payments, customers, applications, reports } as Record<string, Row[]>;
 const starting = JSON.stringify({ biz, calendar, stopAll, last, lists });
 function restore() {

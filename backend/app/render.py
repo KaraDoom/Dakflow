@@ -13,6 +13,7 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from weasyprint import HTML
 from weasyprint.urls import URLFetcher
 
+from . import tax
 from .config import settings
 from .models import Business, Invoice, InvoiceFile
 
@@ -20,8 +21,29 @@ from .models import Business, Invoice, InvoiceFile
 logging.getLogger("weasyprint.progress").setLevel(logging.WARNING)
 
 
-def money(value) -> str:
-    """12345678.5 -> ₹1,23,45,678.50 (Indian grouping)."""
+# Currencies with two digits after the point, which is how amounts are stored. Others, such as the yen
+# and the Kuwaiti dinar, need different rounding.
+CURRENCIES = {
+    "INR": ("Indian rupee", "₹"), "USD": ("US dollar", "$"), "EUR": ("Euro", "€"), "GBP": ("British pound", "£"),
+    "AED": ("UAE dirham", ""), "AUD": ("Australian dollar", "A$"), "BDT": ("Bangladeshi taka", ""),
+    "BRL": ("Brazilian real", "R$"), "CAD": ("Canadian dollar", "CA$"), "CHF": ("Swiss franc", ""),
+    "CNY": ("Chinese yuan", ""), "DKK": ("Danish krone", ""), "EGP": ("Egyptian pound", ""), "HKD": ("Hong Kong dollar", "HK$"),
+    "IDR": ("Indonesian rupiah", ""), "ILS": ("Israeli shekel", ""), "KES": ("Kenyan shilling", ""), "LKR": ("Sri Lankan rupee", ""),
+    "MXN": ("Mexican peso", "MX$"), "MYR": ("Malaysian ringgit", ""), "NGN": ("Nigerian naira", ""), "NOK": ("Norwegian krone", ""),
+    "NPR": ("Nepalese rupee", ""), "NZD": ("New Zealand dollar", "NZ$"), "PHP": ("Philippine peso", ""), "PKR": ("Pakistani rupee", ""),
+    "PLN": ("Polish zloty", ""), "QAR": ("Qatari riyal", ""), "SAR": ("Saudi riyal", ""), "SEK": ("Swedish krona", ""),
+    "SGD": ("Singapore dollar", "S$"), "THB": ("Thai baht", ""), "TRY": ("Turkish lira", ""), "ZAR": ("South African rand", ""),
+}
+
+
+def symbol(currency: str) -> str:
+    return CURRENCIES[currency][1] or currency + " "
+
+
+def money(value, currency: str = "INR") -> str:
+    """12345678.5 -> ₹1,23,45,678.50 (Indian grouping), or $12,345,678.50."""
+    if currency != "INR":
+        return f"{symbol(currency)}{Decimal(value):,.2f}"
     whole, paise = f"{Decimal(value):.2f}".split(".")
     head, tail = whole[:-3], whole[-3:]
     groups = []
@@ -45,7 +67,7 @@ def nice_qty(value) -> str:
 
 templates = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"), autoescape=True,
                    undefined=StrictUndefined, trim_blocks=True, lstrip_blocks=True)
-templates.filters.update(money=money, nice_date=nice_date, nice_qty=nice_qty)
+templates.filters.update(money=money, nice_date=nice_date, nice_qty=nice_qty, nice_rate=tax.nice_rate)
 
 
 class _DataOnly(URLFetcher):
@@ -58,7 +80,7 @@ class _DataOnly(URLFetcher):
 
 
 def upi_url(snap: dict) -> str:
-    if not snap["business"]["upi_id"]:
+    if not snap["business"]["upi_id"] or snap.get("currency", "INR") != "INR":  # UPI is for rupees only
         return ""
     return "upi://pay?" + urlencode({
         "pa": snap["business"]["upi_id"], "pn": snap["business"]["name"], "am": snap["total"], "cu": "INR",
@@ -69,12 +91,43 @@ def qr_data_uri(data: str) -> str:
     return segno.make(data, error="m").svg_data_uri(scale=4, border=2) if data else ""
 
 
+def state_name(code: str) -> str:
+    return f"{tax.STATES[code]} ({code})" if code in tax.STATES else ""
+
+
+def tax_of(inv: Invoice) -> dict | None:
+    """The tax part of an invoice in the form that the PDF, the email and both web pages show.
+    `parts` has a name and a sum for each tax. The items carry the same parts in the same order."""
+    if not inv.tax_kind:
+        return None
+    if inv.tax_kind == "tax":
+        parts = [(inv.tax_name, 1, inv.other_tax_total, [i.other_tax for i in inv.items])]
+    elif inv.place_of_supply == inv.seller_state:
+        local = "UTGST" if inv.seller_state in tax.UTGST else "SGST"
+        parts = [("CGST", 2, inv.cgst_total, [i.cgst for i in inv.items]), (local, 2, inv.sgst_total, [i.sgst for i in inv.items])]
+    else:
+        parts = [("IGST", 1, inv.igst_total, [i.igst for i in inv.items])]
+    return {
+        "kind": inv.tax_kind, "title": "Tax Invoice" if inv.tax_kind == "gst" else "Invoice",
+        "id_label": "GSTIN" if inv.tax_kind == "gst" else "Tax number",
+        "seller_id": inv.seller_tax_id, "seller_state": state_name(inv.seller_state), "client_id": inv.client_tax_id,
+        "place_of_supply": state_name(inv.place_of_supply), "reverse_charge": inv.reverse_charge,
+        "prices_include_tax": inv.prices_include_tax, "taxable": f"{inv.taxable_total:.2f}",
+        "tax": f"{sum(p[2] for p in parts):.2f}", "parts": [{"name": n, "amount": f"{total:.2f}"} for n, _, total, _ in parts],
+        "items": [{"hsn": i.hsn, "taxable": f"{i.taxable:.2f}",
+                   "parts": [{"rate": tax.nice_rate(i.tax_rate / share), "amount": f"{each[n]:.2f}"} for _, share, _, each in parts]}
+                  for n, i in enumerate(inv.items)],
+    }
+
+
 def snapshot(biz: Business, inv: Invoice) -> dict:
     logo = "data:image/png;base64," + base64.b64encode(biz.logo).decode() if biz.logo else ""
-    return {
+    tax_part = tax_of(inv)
+    extra = {"tax": tax_part | {"in_email": biz.email_shows_tax}} if tax_part else {}
+    return extra | {
         "number": inv.number, "issue_date": inv.issue_date.isoformat(),
         "due_date": inv.due_date.isoformat() if inv.due_date else "", "notes": inv.notes,
-        "total": f"{inv.total:.2f}",
+        "total": f"{inv.total:.2f}", "currency": inv.currency,
         "business": {"name": biz.name, "address": biz.address, "email": biz.email, "phone": biz.phone,
                      "upi_id": biz.upi_id, "payment_link": biz.payment_link, "logo": logo},
         "client": {"name": inv.client_name, "email": inv.client_email, "address": inv.client_address},
@@ -84,7 +137,7 @@ def snapshot(biz: Business, inv: Invoice) -> dict:
 
 
 def pdf(snap: dict) -> bytes:
-    html = templates.get_template("invoice_pdf.html").render(inv=snap, qr=qr_data_uri(upi_url(snap)))
+    html = templates.get_template("invoice_pdf.html").render(inv={"currency": "INR"} | snap, qr=qr_data_uri(upi_url(snap)))
     return HTML(string=html, url_fetcher=_DataOnly()).write_pdf()
 
 

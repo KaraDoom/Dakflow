@@ -155,6 +155,24 @@ textarea.input { min-height: 88px; resize: vertical; line-height: 1.5; }
 .sheet__title { font-size: var(--text-2xl); font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; }
 .sheet .table th { border-bottom-color: var(--color-print); }
 .sheet__total { display: flex; justify-content: space-between; gap: var(--space-md); font-size: var(--text-xl); font-weight: 600; }
+.sums { display: grid; gap: var(--space-2xs); }
+.sums div { display: flex; justify-content: space-between; gap: var(--space-md); }
+.sums dt { color: var(--color-muted); }
+.sums dd { margin: 0; }
+.rate { color: var(--color-muted); font-size: var(--text-sm); }
+.table--tax td .rate { display: block; }
+.table--tax th, .table--tax td { padding-right: var(--space-sm); font-size: var(--text-sm); }
+/* A tax invoice has up to seven columns, so next to the send panel each row becomes a labelled block, as on a phone. */
+@container (max-width: 53rem) {
+  .table--tax thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table--tax, .table--tax tbody, .table--tax tr { display: block; }
+  .table--tax tr { padding: var(--space-sm) 0; border-bottom: 1px solid var(--color-rule); }
+  .table--tax td, .table--tax td.r { display: flex; justify-content: space-between; gap: var(--space-md); padding: var(--space-2xs) 0; border: 0; text-align: right; white-space: normal; }
+  .table--tax td::before { content: attr(data-label); flex: none; color: var(--color-muted); font: 400 var(--text-sm)/1.5 var(--font-body); }
+  .table--tax td.main-cell { display: block; text-align: left; }
+  .table--tax td.main-cell::before, .table--tax td:empty { display: none; }
+  .table--tax td .rate { display: inline; }
+}
 .sheet__paid { justify-self: end; font-weight: 600; font-size: var(--text-2xl); color: var(--color-paid); transform: rotate(-4deg); }
 .pay { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-lg); align-items: center; padding-top: var(--space-lg); border-top: 1px solid var(--color-rule); }
 .pay img { width: 148px; height: 148px; }
@@ -162,7 +180,8 @@ textarea.input { min-height: 88px; resize: vertical; line-height: 1.5; }
 
 /* Item rows in the invoice form */
 .items { display: grid; gap: var(--space-sm); }
-.item { display: grid; grid-template-columns: minmax(0, 1fr) 96px 140px 130px 40px; gap: var(--space-xs); align-items: end; }
+.item { display: grid; grid-template-columns: minmax(0, 1fr) 88px 130px 88px 120px 40px; gap: var(--space-xs); align-items: end; }
+.items--gst .item { grid-template-columns: minmax(0, 1fr) 100px 80px 120px 84px 116px 40px; }
 .item__sum { min-height: var(--control); display: flex; align-items: center; justify-content: flex-end; }
 .item .btn { padding: 0; }
 
@@ -198,7 +217,7 @@ textarea.input { min-height: 88px; resize: vertical; line-height: 1.5; }
   .two { grid-template-columns: minmax(0, 1fr); }
   .main { padding-block: var(--space-lg) var(--space-2xl); }
   .filters > *, .filters .input { width: 100%; }
-  .item { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-bottom: var(--space-md); border-bottom: 1px solid var(--color-rule); }
+  .item, .items--gst .item { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-bottom: var(--space-md); border-bottom: 1px solid var(--color-rule); }
   .item > :first-child { grid-column: 1 / -1; }
   .pay { grid-template-columns: minmax(0, 1fr); }
   /* Each row becomes a labelled block, so nothing scrolls sideways. */

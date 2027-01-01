@@ -86,7 +86,7 @@ def build(s, account: SmtpAccount, send: Send) -> bytes:
         snap = file.snapshot
         name = snap["business"]["name"]
         m = _message(account, send, name, f"Invoice {snap['number']} from {name}", "invoice_email",
-                     inv=snap, url=invoice_url(s.get_one(Invoice, send.invoice_id)))
+                     inv={"currency": "INR"} | snap, url=invoice_url(s.get_one(Invoice, send.invoice_id)))
         m.add_attachment(file.pdf, maintype="application", subtype="pdf", filename=pdf_name(snap["number"]))
         return m.as_bytes(policy=SMTP)
 
