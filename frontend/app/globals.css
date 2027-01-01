@@ -289,7 +289,7 @@ textarea.input { min-height: 88px; resize: vertical; line-height: 1.5; }
 .offer--letter { font-family: var(--font-letter); }
 .offer--letter .offer__title { font-size: clamp(1.5rem, 4.5cqi, 2.1rem); letter-spacing: 0; }
 .offer--letter .facts { padding-bottom: var(--space-lg); border-bottom: 1px solid var(--color-print); }
-.offer--letter h2 { font-family: inherit; }
+.offer--letter .offer__title, .offer--letter h2 { font-family: inherit; }
 .offer--bold { overflow: clip; }
 .offer--bold .offer__top { --in: clamp(20px, 5cqi, 48px); display: grid; gap: var(--space-xl); margin: calc(-1 * var(--in)) calc(-1 * var(--in)) 0; padding: var(--in); background: var(--color-board); color: var(--color-board-type); }
 .offer--bold .offer__top .sheet__addr { color: var(--color-rule-2); }

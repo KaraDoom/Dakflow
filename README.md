@@ -1,6 +1,6 @@
 # DakFlow
 
-DakFlow lets small businesses in India send invoices, appointments and invitations from their own email accounts.
+DakFlow lets small businesses in India send proposals, invoices, appointments and invitations from their own email accounts.
 There are three ways to run it. Go in this order.
 
 | | What you see | Needs login | Sends email |
@@ -42,7 +42,7 @@ Try this:
 1. Open the test inbox, use the link to set the admin password, and sign in. You need an authenticator app on your phone for the second step.
 2. Create a customer. Use any address, such as `owner@example.com`. The password link is in the test inbox.
 3. Sign in as the customer in another browser. Under **Accounts**, connect an account, press **Use the test mail server**, and save.
-4. Send an invoice, open your booking link, and make an invitation. Look at each email in the test inbox.
+4. Send a proposal and accept it as the client, send an invoice, open your booking link, and make an invitation. Look at each email in the test inbox.
 
 Stop it with Ctrl+C. To erase the test data: `docker compose -f compose.try.yml down -v`.
 
@@ -114,6 +114,12 @@ Make a backup every day and keep it on another machine. `docker compose down -v`
 
 ## Good to know
 
+- **Proposals** can be written in DakFlow or uploaded as a PDF (up to 3 MB and 30 pages). A file with a password, scripts or attached files is refused.
+- A proposal is open until the end of its expiry day, in the time zone of the booking calendar, or India time without one.
+- What was sent never changes. A change makes a new version, and the old link closes when the new version is sent.
+- Accepting makes one draft invoice. It is never sent by itself. For an uploaded PDF, the business must tick that it checked the tax first.
+- Typing a name and ticking a box is a simple acceptance, not a certified electronic signature.
+- The update that adds proposals changes the database (`0005`). Going back needs a backup, so make one before you update.
 - **Tax is off until someone enters a rate.** An invoice without a tax rate looks and is numbered as before.
 - **Plain tax** is what every business starts with: any name, such as VAT or Sales tax, and any rate.
 - **Indian GST** is used only when it is chosen: as the usual tax in Settings, on one invoice, or by CGST, SGST or IGST columns in a CSV.
@@ -149,7 +155,7 @@ cd backend && python -m venv .venv && . .venv/bin/activate && pip install -r req
 Browser tests need Playwright and a fresh test copy (part 2, with the admin's password link still unused):
 
 ```
-SMTP_HOST=mailpit node e2e/phase1.mjs && SMTP_HOST=mailpit node e2e/phase2.mjs && node e2e/tax.mjs
+SMTP_HOST=mailpit node e2e/phase1.mjs && SMTP_HOST=mailpit node e2e/phase2.mjs && node e2e/proposals.mjs && node e2e/tax.mjs
 ```
 
 `e2e/sample.mjs` checks the sample: `cd frontend && VERCEL=1 npm run build && VERCEL=1 npx next start -p 3100`, then `node e2e/sample.mjs`.
