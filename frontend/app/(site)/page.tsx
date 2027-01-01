@@ -1,9 +1,14 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Film } from "@/components/film";
 import { Prices } from "@/components/prices";
 import { Inbox, Party } from "@/components/try-it";
+import { currentCompany } from "@/lib/current-company";
+import { ABOUT, facts } from "@/lib/seo";
 import { fromSite } from "@/lib/server";
 import "./home.css";
+
+export const metadata: Metadata = { title: "Clivoy | Proposals, invoices and bookings from your own email", description: ABOUT };
 
 const LOG = [["Accepted by server", "Your email provider took the message", "Counted as one email", "good"], ["Failed", "The server refused the message", "Not counted", "bad"],
   ["Bounced", "The address does not work", "We stop emailing it", "bad"], ["Unclear", "The connection broke before an answer came", "We ask you first", "warn"]];
@@ -11,8 +16,9 @@ const START = [["Apply", "Tell us about your business. It takes a few minutes."]
   ["Pay directly", "We send you the payment details. Nothing renews by itself."], ["Connect your email", "Do it yourself, or ask us to set it up."]];
 
 export default async function Home() {
-  const site = await fromSite();
+  const [site, company] = await Promise.all([fromSite(), currentCompany()]);
   return <main className="home">
+    <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: facts(company, site.plans) }} />
     <Film />
     <section className="band"><div className="container pair"><div className="pair__say"><h2>It comes from you, not from an app</h2>
       <p>Clivoy sends through your own email account. Your clients see your name and your address, and their replies come to you.</p></div><Inbox /></div></section>
