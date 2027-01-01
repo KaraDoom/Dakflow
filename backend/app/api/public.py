@@ -10,7 +10,7 @@ from ..config import plan, plans, settings
 from ..db import system_session
 from ..errors import Problem
 from ..invoicing import Email
-from ..models import (AbuseReport, Application, Appointment, Business, Calendar, Invitation, Invoice, InvoiceFile,
+from ..models import (AbuseReport, Application, Appointment, Business, Calendar, CompanyDetails, Invitation, Invoice, InvoiceFile,
                       ProposalVersion, Send)
 from ..render import pdf_name, qr_data_uri, upi_url
 from ..security import unsign
@@ -23,7 +23,9 @@ router = APIRouter(prefix="/public")
 
 @router.get("/site")
 def site():
-    return {"plans": plans()}
+    with system_session() as s:
+        saved = s.get(CompanyDetails, 1)
+        return {"plans": plans(), "company": saved.details if saved else {}}
 
 
 class ApplicationIn(BaseModel):
