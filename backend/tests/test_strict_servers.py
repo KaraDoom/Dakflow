@@ -1,7 +1,11 @@
 """What leaves must be accepted by a mail server that follows the rules to the letter."""
+import random
 import re
 from datetime import datetime, timedelta
 from email import message_from_bytes, policy
+from email.header import decode_header, make_header
+from email.message import EmailMessage
+from email.utils import formataddr
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -9,6 +13,7 @@ from sqlalchemy import update
 
 from app.bounces import Bounce, apply
 from app.db import system_session
+from app.mime import MAIL
 from app.models import Business
 from app.sender import run_account
 from conftest import Tenant
@@ -23,6 +28,25 @@ def _check(raw: bytes):
     m = message_from_bytes(raw, policy=policy.default)
     assert not [d for p in m.walk() for d in p.defects]
     return m
+
+
+def test_subjects_and_names_with_accents_keep_every_character():
+    rnd, letters = random.Random(7), "abc éàñß  म日😀,.\"<>()"
+    for n in range(1500):
+        text = " ".join("".join(rnd.choice(letters) for _ in range(rnd.randint(1, 120))).split()) or "é"
+        m = EmailMessage(policy=MAIL)
+        m["Subject"], m["From"], m["To"] = text, formataddr((text, "me@example.org")), "you@example.org"
+        m.set_content("Hi")
+        raw = m.as_bytes(policy=MAIL)
+        raw.decode("ascii")
+        assert max(map(len, raw.split(b"\r\n"))) <= 78, raw
+        # Read with the older decoder: the new one in Python 3.12.3 adds spaces to names of its own.
+        back = message_from_bytes(raw, policy=policy.compat32)
+        read = lambda value: str(make_header(decode_header(value)))
+        assert read(back["Subject"]) == text
+        if not text.isascii():
+            name, address = back["From"].rsplit("<", 1)
+            assert (read(name.strip()), address) == (text, "me@example.org>")
 
 
 def test_all_emails_with_accents_are_plain_ascii(tenant, smtp):
