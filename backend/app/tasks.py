@@ -10,6 +10,7 @@ celery.conf.update(
     worker_prefetch_multiplier=1, task_time_limit=600,
     beat_schedule={
         "queue": {"task": "app.tasks.tick", "schedule": 10, "options": {"expires": 9}},
+        "announcements": {"task": "app.tasks.announcements", "schedule": 10, "options": {"expires": 9}},
         "stuck": {"task": "app.tasks.stuck", "schedule": 120, "options": {"expires": 100}},
         "bounces": {"task": "app.tasks.bounces", "schedule": 300, "options": {"expires": 280}},
         "probes": {"task": "app.tasks.probes", "schedule": 60, "options": {"expires": 50}},
@@ -35,10 +36,19 @@ def send_account(account_id: str):
         send_account.apply_async([account_id], countdown=wait)
 
 
+# One email each time, so that our own mail server is not flooded.
+@celery.task
+def announcements():
+    from .announce import send_next
+    send_next()
+
+
 @celery.task
 def stuck():
+    from . import announce
     from .sender import drop_expired_proposals, drop_late_reminders, mark_stuck
     mark_stuck()
+    announce.mark_stuck()
     drop_late_reminders()
     drop_expired_proposals()
 

@@ -5,13 +5,13 @@ from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field, HttpUrl
 from sqlalchemy import inspect, select
 
-from .. import activity
-from ..config import plan, plans, settings
+from .. import activity, prices
+from ..config import settings
 from ..db import system_session
 from ..errors import Problem
 from ..invoicing import Email
 from ..models import (AbuseReport, Application, Appointment, Business, Calendar, CompanyDetails, Invitation, Invoice, InvoiceFile,
-                      ProposalVersion, Send)
+                      ProposalVersion, Send, User)
 from ..render import pdf_name, qr_data_uri, upi_url
 from ..security import unsign
 from ..sender import suppress
@@ -26,7 +26,7 @@ router = APIRouter(prefix="/public")
 def site():
     with system_session() as s:
         saved = s.get(CompanyDetails, 1)
-        return {"plans": plans(), "company": saved.details if saved else {}}
+        return {"plans": prices.current(s), "company": saved.details if saved else {}}
 
 
 class ApplicationIn(BaseModel):
@@ -48,9 +48,9 @@ def apply(data: ApplicationIn, request: Request):
     rate_limit("apply", client_ip(request), 5, 3600)
     if data.company:
         return {"ok": True}
-    chosen = plan(data.plan_code)
-    values = data.model_dump(exclude={"company"}) | {"plan_code": chosen["code"] if chosen else ""}
     with system_session() as s:
+        chosen = prices.plan(s, data.plan_code)
+        values = data.model_dump(exclude={"company"}) | {"plan_code": chosen["code"] if chosen else ""}
         s.add(Application(**values))
         activity.record(s, "visitor", "Application received", data.business_name)
         s.commit()
@@ -99,9 +99,17 @@ def _opt_out_send(s, token: str) -> Send:
     return send
 
 
+def _news_reader(s, token: str) -> User | None:
+    """For a link in Clivoy's own news. It is signed in another way than the links in customers' emails."""
+    value = unsign("news", token)
+    return s.get(User, UUID(value)) if value else None
+
+
 @router.get("/opt-out/{token}")
 def opt_out_page(token: str):
     with system_session() as s:
+        if user := _news_reader(s, token):
+            return {"email": user.email, "business": "Clivoy", "news": True}
         send = _opt_out_send(s, token)
         return {"email": send.to_email, "business": s.get_one(Business, send.business_id).name}
 
@@ -110,6 +118,12 @@ def opt_out_page(token: str):
 def opt_out(token: str):
     """Also called directly by mail apps (one-click unsubscribe)."""
     with system_session() as s:
+        if user := _news_reader(s, token):
+            if user.news:
+                user.news = False
+                activity.record(s, "customer", "Stopped news from Clivoy", "", user.business_id)
+            s.commit()
+            return {"ok": True}
         send = _opt_out_send(s, token)
         suppress(s, send.business_id, send.to_email, "opt_out")
         activity.record(s, "visitor", "Opted out of emails", "", send.business_id)

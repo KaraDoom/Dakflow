@@ -77,6 +77,7 @@ class User(Base):
     business_id: Mapped[UUID] = mapped_column(ForeignKey("businesses.id"), unique=True)
     email: Mapped[str] = mapped_column(unique=True)
     password_hash: Mapped[str | None]
+    news: Mapped[bool] = mapped_column(default=True, server_default="true")  # wants news and offers from Clivoy
     created_at: Mapped[datetime] = now_col()
 
 
@@ -670,6 +671,38 @@ class CompanyDetails(Base):
     __table_args__ = (CheckConstraint("id = 1"),)
 
 
+class PriceSettings(Base):
+    """The prices the admin changed. The rest come from settings/plans.json. See prices.py."""
+    __tablename__ = "price_settings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    changes: Mapped[dict]
+    __table_args__ = (CheckConstraint("id = 1"),)
+
+
+class Announcement(Base):
+    """One email from Clivoy to all its customers. See announce.py."""
+    __tablename__ = "announcements"
+    id: Mapped[UUID] = pk()
+    subject: Mapped[str]
+    message: Mapped[str]
+    news: Mapped[bool]  # news and offers can be stopped by the customer; notices about the service go to everyone
+    paused_reason: Mapped[str] = mapped_column(default="", server_default="")
+    created_at: Mapped[datetime] = now_col()
+
+
+class AnnouncementSend(Base):
+    __tablename__ = "announcement_sends"
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    announcement_id: Mapped[UUID] = mapped_column(ForeignKey("announcements.id"))
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    to_email: Mapped[str]
+    status: Mapped[str] = mapped_column(String(20), default="queued", server_default="queued")
+    detail: Mapped[str] = mapped_column(default="", server_default="")
+    at: Mapped[datetime | None]
+    __table_args__ = (UniqueConstraint("announcement_id", "user_id"),
+                      CheckConstraint("status in ('queued','sending','accepted','failed','unknown','skipped','cancelled')"))
+
+
 class ServiceSettings(Base):
     """What the admin set up in the admin panel, encrypted. See services.py."""
     __tablename__ = "service_settings"
@@ -702,4 +735,4 @@ TENANT_TABLES = {
 }
 # Tables a customer session must never read.
 SYSTEM_TABLES = ["users", "admins", "auth_tokens", "sessions", "applications", "abuse_reports", "activity", "company_details",
-                 "service_settings"]
+                 "service_settings", "price_settings", "announcements", "announcement_sends"]
