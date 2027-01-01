@@ -31,7 +31,7 @@ export function SmtpForm({ start }: { start?: any }) {
     <h2>Outgoing server (SMTP)</h2>
     {me.data?.test_mail && <Note><span>This is a test copy of Clivoy. Its test mail server catches every email, so nothing reaches real people.</span>
       <Button onClick={() => setF({ ...f, host: "mailpit", port: "1025", security: "none", username: "", password: "" })}>Use the test mail server</Button></Note>}
-    <Field label="Server" help="Your email provider lists this in its help pages." error={wrong("host")}><input {...on("host")} autoCapitalize="none" autoComplete="off" placeholder="smtp.example.com" /></Field>
+    <Field label="Server" help="Your email provider lists this in its help pages." error={wrong("host")}><input {...on("host")} autoCapitalize="none" autoComplete="off" /></Field>
     <div className="two">
       <Field label="Security" error={wrong("security")}><select value={f.security} onChange={(e) => setF({ ...f, security: e.target.value, port: e.target.value === "ssl" ? "465" : "587" })}>
         <option value="ssl">SSL (port 465)</option><option value="starttls">STARTTLS (port 587)</option>{f.security === "none" && <option value="none">None (local testing)</option>}</select></Field>
@@ -42,7 +42,7 @@ export function SmtpForm({ start }: { start?: any }) {
     <h2>Bounce inbox</h2>
     <p className="help">Some emails are returned hours later. If you connect the inbox, Clivoy can see those messages and stop emailing bad addresses. Your daily limit only grows when this is connected. It opens only messages that look like bounces, and never changes or deletes anything.</p>
     <label className="check"><input type="checkbox" checked={inbox} onChange={(e) => { setInbox(e.target.checked); if (e.target.checked && !f.imap_username) setF({ ...f, imap_username: f.username }); }} /><span>Connect the inbox (recommended)</span></label>
-    {inbox && <><div className="two"><Field label="Inbox server (IMAP)" error={wrong("imap_host")}><input {...on("imap_host")} autoCapitalize="none" autoComplete="off" placeholder="imap.example.com" /></Field>
+    {inbox && <><div className="two"><Field label="Inbox server (IMAP)" error={wrong("imap_host")}><input {...on("imap_host")} autoCapitalize="none" autoComplete="off" /></Field>
       <Field label="Port" error={wrong("imap_port")}><input {...on("imap_port")} inputMode="numeric" /></Field></div>
       <Field label="Inbox username" error={wrong("imap_username")}><input {...on("imap_username")} autoCapitalize="none" autoComplete="off" /></Field>
       <Field label="Inbox password" error={wrong("imap_password")} help="Often the same as above."><input {...on("imap_password")} type="password" autoComplete="new-password" /></Field></>}

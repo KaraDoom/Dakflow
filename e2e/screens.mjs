@@ -23,9 +23,9 @@ for (const list of ["proposals", "invoices", "appointments", "invitations", "ema
 for (const path of ["", "/applications", "/customers", "/customers/new", "/payments", "/sending", "/abuse", "/activity", "/company"]) await go(admin, `/admin${path}`);
 check(true, `${seen} signed-in screens open`);
 
-// The template is real: it can be downloaded and read back
-await me.goto(`${BASE}/app/invoices/upload`); const [file] = await Promise.all([me.waitForEvent("download"), me.getByRole("link", { name: "Download a template" }).click()]);
-await me.getByLabel("CSV file").setInputFiles({ name: "t.csv", mimeType: "text/csv", buffer: readFileSync(await file.path()) }); await press(me, "Check rows"); await me.getByRole("button", { name: /^Create \d+ drafts?/ }).waitFor(); check(true, "the CSV template can be used as it is");
+// The template is real: it can be downloaded, filled in and read back
+await me.goto(`${BASE}/app/invoices/upload`); const [file] = await Promise.all([me.waitForEvent("download"), me.getByRole("link", { name: "Download an empty file with the right columns" }).click()]);
+await me.getByLabel("CSV file").setInputFiles({ name: "t.csv", mimeType: "text/csv", buffer: Buffer.concat([readFileSync(await file.path()), Buffer.from("A Client,a@example.org,Pune,Work,1,100,01/01/2027,15/01/2027,,,,,,,,,,\n")]) }); await press(me, "Check rows"); await me.getByRole("button", { name: /^Create \d+ drafts?/ }).waitFor(); check(true, "the CSV template works once a row is filled in");
 
 // The sidebar
 await me.goto(`${BASE}/app`); const side = me.locator("#nav"), width = async () => (await side.boundingBox()).width; if (await width() !== 240) throw new Error("the sidebar is not 240px");

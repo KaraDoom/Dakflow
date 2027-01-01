@@ -5,7 +5,7 @@ const BASE = (process.env.SITE_URL || "http://localhost:3100").replace(/\/$/, ""
 page.on("request", (r) => { const u = new URL(r.url()); if (u.protocol !== "data:" && (u.pathname.startsWith("/api") || u.origin !== new URL(BASE).origin)) calls.push(r.url()); });
 for (const p of ["", "contact", "terms", "privacy", "refunds"]) {
   const r = await page.goto(`${BASE}/${p}`); if (r.status() !== 200) throw new Error(`${p} answered ${r.status()}`);
-  await page.locator("h1").first().waitFor(); if (await page.getByText("Sample", { exact: false }).count()) throw new Error(`${p} speaks of a sample`); await shot(page, `website-${p || "home"}`);
+  await page.locator("h1").first().waitFor(); const made = (await page.locator("body").innerText()).match(/sample|example|northlight|INV-\d+|\.example\b/i); if (made) throw new Error(`${p} shows made-up content: ${made[0]}`); await shot(page, `website-${p || "home"}`);
 }
 await page.goto(BASE); await page.getByText("$5.00").or(page.getByText("$5", { exact: true })).first().waitFor(); check(true, "the public pages open, with the prices");
 for (const p of ["login", "forgot", "set-password", "apply", "report", "opt-out/x", "app", "app/invoices", "app/invoices/i46", "admin", "admin/login", "admin/customers/c1", "a/a4", "b/sample", "i/i46", "p/o2-1", "v/e1"]) {

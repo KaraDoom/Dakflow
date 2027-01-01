@@ -12,7 +12,7 @@ const setPassword = async (page, url) => { await page.goto(url); await page.getB
 // Visitor
 const visitor = await open();
 await visitor.goto(BASE); await shot(visitor, "home");
-await visitor.getByRole("link", { name: "Apply for an account" }).first().click();
+await visitor.getByRole("link", { name: "Apply for an account" }).first().click(); await visitor.waitForURL(/apply/);
 await visitor.getByLabel("Business name").fill(`Meera Foods ${id}`); await visitor.getByLabel("Your name").fill("Meera");
 await visitor.getByLabel("Email", { exact: true }).fill(owner); await visitor.getByLabel("Phone").fill("9999999999");
 await visitor.getByLabel("What does your business do?").fill("Home-made tiffin for offices"); await visitor.getByLabel("No", { exact: true }).check();

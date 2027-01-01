@@ -310,10 +310,12 @@ def test_csv_tax_rate_follows_the_default(tenant):
     assert "not a state" in got[6]["errors"][0]
 
 
-def test_csv_sample_and_other_currency(tenant):
+def test_csv_template_and_other_currency(tenant):
     setup(tenant, currency="USD")
-    sample = tenant.http.get("/api/csv/sample").content.decode("utf-8-sig")
-    got, body = rows(tenant, sample)
+    template = tenant.http.get("/api/csv/template").content.decode("utf-8-sig")
+    assert len(template.strip().splitlines()) == 1  # columns only, no made-up clients
+    got, body = rows(tenant, template + "A,a@example.org,Pune,Work,1,15000,01/01/2027,15/01/2027,Thank you,,,,,,,,,\n"
+                     "B,b@example.org,,Work,1,15000,01/01/2027,15/01/2027,,10,no,,,,,,,\n")
     assert [r["errors"] for r in got] == [[], []] and [r["total"] for r in got] == ["15000.00", "16500.00"]
     assert all(body["mapping"].values())
     got, _ = rows(tenant, 'Client,Email,Item,Price\nA,a@example.org,Work,"$1,200.50"\nB,b@example.org,Work,USD 5\nC,c@example.org,Work,₹5\n')
