@@ -9,10 +9,12 @@ celery.conf.update(
     task_ignore_result=True, timezone="Asia/Kolkata", broker_connection_retry_on_startup=True,
     worker_prefetch_multiplier=1, task_time_limit=600,
     beat_schedule={
-        "queue": {"task": "app.tasks.tick", "schedule": 30, "options": {"expires": 25}},
+        "queue": {"task": "app.tasks.tick", "schedule": 10, "options": {"expires": 9}},
         "stuck": {"task": "app.tasks.stuck", "schedule": 120, "options": {"expires": 100}},
         "bounces": {"task": "app.tasks.bounces", "schedule": 300, "options": {"expires": 280}},
         "probes": {"task": "app.tasks.probes", "schedule": 60, "options": {"expires": 50}},
+        "checks": {"task": "app.tasks.checks", "schedule": 600, "options": {"expires": 500}},
+        "daily_limits": {"task": "app.tasks.daily_limits", "schedule": 3600, "options": {"expires": 3000}},
         "warnings": {"task": "app.tasks.warnings", "schedule": 600, "options": {"expires": 500}},
     },
 )
@@ -28,8 +30,9 @@ def tick():
 @celery.task
 def send_account(account_id: str):
     from .sender import run_account
-    if run_account(UUID(account_id)):
-        send_account.delay(account_id)
+    wait = run_account(UUID(account_id))
+    if wait is not None:
+        send_account.apply_async([account_id], countdown=wait)
 
 
 @celery.task
@@ -54,8 +57,27 @@ def bounce_inbox(account_id: str):
 
 @celery.task
 def probes():
-    from .domaincheck import poll_probes
-    poll_probes()
+    from .domaincheck import read_checks
+    read_checks()
+
+
+@celery.task
+def checks():
+    from .domaincheck import due_checks
+    for account_id in due_checks():
+        check_address.apply_async([str(account_id)], expires=500)
+
+
+@celery.task
+def check_address(account_id: str):
+    from .domaincheck import recheck
+    recheck(UUID(account_id))
+
+
+@celery.task
+def daily_limits():
+    from .pace import review_limits
+    review_limits()
 
 
 @celery.task

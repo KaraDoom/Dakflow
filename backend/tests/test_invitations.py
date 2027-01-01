@@ -126,4 +126,4 @@ def test_past_or_taken_down_invitations(tenant, admin):
     admin.post("/api" + r["take_down_url"], json={"down": True})
     assert Client().get(f"/api/public/invitations/{token}").status_code == 404 and answer(token).status_code == 404
     assert mail(tenant, id, "b@example.org").status_code == 409
-    assert run_account(tenant.account) is False and tenant.usage()["held"] == 0
+    assert run_account(tenant.account) is None and tenant.usage()["held"] == 0

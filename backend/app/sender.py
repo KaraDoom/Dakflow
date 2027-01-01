@@ -5,17 +5,19 @@ If the process dies or the connection drops while the server is deciding, the se
 `unknown` and is never repeated automatically.
 """
 import logging
+import random
 import re
 import smtplib
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from email.utils import make_msgid
 from uuid import UUID, uuid4
 
-from sqlalchemy import case, func, or_, select, text
+from sqlalchemy import and_, case, func, or_, select, text
 
-from . import activity, ledger
+from . import activity, ledger, pace
 from .config import limits
 from .db import engine, system_session
 from .errors import Problem
@@ -169,15 +171,46 @@ def check_bounce_rate(s, batch_id: UUID) -> None:
                             f"{bounced + rejected} of {accepted + rejected} emails bounced", batch.business_id)
 
 
-def claim(account_id: UUID) -> UUID | None:
-    """Take the next email for this account, or None if nothing may be sent now."""
+def _gap() -> timedelta:
+    low, high = limits()["send_gap_min_seconds"], limits()["send_gap_max_seconds"]
+    return timedelta(seconds=random.uniform(low, max(low, high)))
+
+
+def space_out(account: SmtpAccount) -> None:
+    """The next email from this address waits a random time from now."""
+    account.last_send_at = now()
+    account.next_send_at = account.last_send_at + _gap()
+
+
+def _seconds_to_wait(account: SmtpAccount, reminder: bool) -> float:
+    """Reminders skip the random wait, but never leave in one burst."""
+    if reminder:
+        ready = account.last_send_at and account.last_send_at + timedelta(seconds=limits()["send_gap_min_seconds"])
+        if ready and account.next_send_at:
+            ready = min(ready, account.next_send_at)
+    else:
+        ready = account.next_send_at
+    return max(0.0, (ready - now()).total_seconds()) if ready else 0.0
+
+
+def reminders_today(s, column, value) -> int:
+    """Reminders that still have to go out before midnight. New emails must leave room for them."""
+    return s.scalar(select(func.count()).select_from(Send).join(Batch, Batch.id == Send.batch_id).where(
+        column == value, Send.kind == "reminder", Send.status == "queued", Batch.paused_reason == "",
+        or_(Send.not_before.is_(None), Send.not_before < next_day_start())))
+
+
+def claim(account_id: UUID, take: bool = True) -> UUID | float | None:
+    """Take the next email for this account. Returns its id, the seconds to wait if it is too soon, or None if
+    nothing may be sent now. With take=False it only looks, so nobody signs in to a mail server for nothing."""
     with system_session() as s:
         while True:
             control = s.scalars(select(Control).with_for_update(read=True)
                                 .execution_options(populate_existing=True)).one()
+            business_id = s.scalar(select(SmtpAccount.business_id).where(SmtpAccount.id == account_id))
+            biz = ledger.lock_business(s, business_id)
             account = s.scalars(select(SmtpAccount).where(SmtpAccount.id == account_id)
                                 .execution_options(populate_existing=True)).one()
-            biz = ledger.lock_business(s, account.business_id)
             if control.stop_all or biz.status != "active" or account.status != "ok":
                 return None
             if account.paused_until and account.paused_until > now():
@@ -186,28 +219,40 @@ def claim(account_id: UUID) -> UUID | None:
                 select(Send).join(Batch, Batch.id == Send.batch_id)
                 .where(Send.smtp_account_id == account_id, Send.status == "queued", Batch.paused_reason == "",
                        (Send.not_before.is_(None)) | (Send.not_before <= now()))
-                # Reminders have a deadline, so they go first.
-                .order_by(case((Send.kind == "reminder", 0), else_=1), Send.created_at, Send.id).limit(1).with_for_update(of=Send, skip_locked=True))
+                # Reminders have a deadline, so they go first. Then other appointment emails: a client who just
+                # booked must not wait behind hundreds of invoices.
+                .order_by(case((Send.kind == "reminder", 0), (Send.appointment_id.is_not(None), 1), else_=2), Send.created_at, Send.id).limit(1).with_for_update(of=Send, skip_locked=True))
             if not send:
                 return None
-            if send.kind == "reminder" and s.get_one(Appointment, send.appointment_id).starts_at <= now():
+            reminder = send.kind == "reminder"
+            if reminder and s.get_one(Appointment, send.appointment_id).starts_at <= now():
                 finish(s, send, "failed", response=TOO_LATE)
                 s.commit()
                 continue
-            if sent_today(s, Send.business_id, biz.id) >= biz.daily_limit:
-                return None
-            if sent_today(s, Send.smtp_account_id, account_id) >= account.daily_limit:
-                account.paused_until, account.pause_reason = next_day_start(), "daily limit"
-                s.commit()
-                return None
             blocked = blocked_emails(s, biz.id, [send.to_email]).get(send.to_email)
             if blocked:
                 finish(s, send, "failed", response="Not sent: this person "
                        + ("opted out of your emails" if blocked == "opt_out" else "has an address that bounced before"))
                 s.commit()
                 continue
+            used = sent_today(s, Send.smtp_account_id, account_id)
+            if used >= account.daily_limit:  # the provider's own limit holds for every email
+                account.paused_until, account.pause_reason = next_day_start(), "daily limit"
+                s.commit()
+                return None
+            if biz.daily_limit == 0:
+                return None
+            if not reminder and (
+                    used + reminders_today(s, Send.smtp_account_id, account_id) >= pace.account_limit(biz, account)
+                    or sent_today(s, Send.business_id, biz.id) + reminders_today(s, Send.business_id, biz.id)
+                    >= pace.business_limit(s, biz)):
+                return None  # not a pause: reminders may still go
+            wait = _seconds_to_wait(account, reminder)
+            if wait or not take:
+                return wait
             send.status, send.claimed_at, send.attempts = "sending", now(), send.attempts + 1
             account.pause_reason, account.paused_until = "", None
+            space_out(account)  # saved before anything is sent, so a restart cannot skip the wait
             s.commit()
             return send.id
 
@@ -219,12 +264,14 @@ def apply_outcome(send_id: UUID, outcome: Outcome) -> None:
         send = s.scalars(select(Send).where(Send.id == send_id).with_for_update()).one()
         if send.status not in ("sending", "unknown"):
             return
+        account = s.get_one(SmtpAccount, send.smtp_account_id)
+        if send.status == "sending":
+            space_out(account)  # a slow server must not eat up the wait
         if outcome.kind in ("accepted", "unknown"):
             finish(s, send, outcome.kind, outcome.code, outcome.response)
         elif outcome.kind == "quota":
             send.status, send.server_code, send.server_response = "queued", outcome.code, outcome.response
             send.attempts -= 1
-            account = s.get_one(SmtpAccount, send.smtp_account_id)
             account.paused_until, account.pause_reason = next_day_start(), "daily limit"
         elif outcome.kind == "retry" and send.attempts < MAX_ATTEMPTS:
             send.status, send.server_code, send.server_response = "queued", outcome.code, outcome.response
@@ -266,41 +313,47 @@ def _connection_failed(account_id: UUID, error: Exception) -> None:
         s.commit()
 
 
-def has_work(account_id: UUID) -> bool:
-    with system_session() as s:
-        return bool(s.scalar(select(Send.id).join(Batch, Batch.id == Send.batch_id).where(
-            Send.smtp_account_id == account_id, Send.status == "queued", Batch.paused_reason == "",
-            (Send.not_before.is_(None)) | (Send.not_before <= now())).limit(1)))
-
-
-def run_account(account_id: UUID, seconds: float = 50) -> bool:
-    """Work through one account's queue. Returns True if there may be more to do."""
+@contextmanager
+def only_worker(account_id: UUID):
+    """True for one worker at a time per account. The lock goes away if the worker dies."""
     lock_key = account_id.int & 0x7FFFFFFFFFFFFFFF
-    deadline = time.monotonic() + seconds
-    server = None
     with engine().connect() as holder:
-        if not holder.scalar(text("SELECT pg_try_advisory_lock(:k)"), {"k": lock_key}):
-            return False
+        mine = holder.scalar(text("SELECT pg_try_advisory_lock(:k)"), {"k": lock_key})
         holder.commit()
         try:
+            yield mine
+        finally:
+            if mine:
+                holder.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": lock_key})
+                holder.commit()
+
+
+def run_account(account_id: UUID, seconds: float = 50) -> float | None:
+    """Send the next email of this account, and more while no wait is needed. A wait is not spent here, because
+    it would keep the worker from other customers. Returns the seconds until the next email, or None if there
+    is nothing to plan. Only a run that sent something plans the next one, so runs never pile up."""
+    deadline = time.monotonic() + seconds
+    server, sent = None, False
+    with only_worker(account_id) as mine:
+        if not mine:
+            return None
+        try:
             while time.monotonic() < deadline:
-                if not has_work(account_id):
-                    return False
+                wait = claim(account_id, take=False)
+                if wait is None or wait > 0:
+                    return wait if sent else None
                 if server is None:
                     with system_session() as s:
                         account = s.get_one(SmtpAccount, account_id)
-                        control = s.get_one(Control, 1)
-                        paused = account.paused_until and account.paused_until > now()
-                        if control.stop_all or paused or account.status != "ok":
-                            return False
                     try:
                         server = connect(account)
                     except (OSError, smtplib.SMTPException, Problem) as e:
                         _connection_failed(account_id, e)
-                        return False
+                        return None
                 send_id = claim(account_id)
-                if send_id is None:
-                    return False
+                if not isinstance(send_id, UUID):
+                    return send_id if sent else None
+                sent = True
                 try:
                     with system_session() as s:
                         send = s.get_one(Send, send_id)
@@ -315,15 +368,13 @@ def run_account(account_id: UUID, seconds: float = 50) -> bool:
                 if outcome.code is None:
                     server.close()
                     server = None
-            return True
+            return 0.0
         finally:
             if server is not None:
                 try:
                     server.quit()
                 except (OSError, smtplib.SMTPException):
                     server.close()
-            holder.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": lock_key})
-            holder.commit()
 
 
 def mark_stuck() -> int:
@@ -360,11 +411,14 @@ def resolve_unknown(s, send: Send, was_sent: bool) -> None:
 
 
 def due_accounts() -> list[UUID]:
+    soonest = now() - timedelta(seconds=limits()["send_gap_min_seconds"])
     with system_session() as s:
         return list(s.scalars(
             select(Send.smtp_account_id).join(SmtpAccount, SmtpAccount.id == Send.smtp_account_id)
             .where(Send.status == "queued", SmtpAccount.status == "ok", or_(Send.not_before.is_(None), Send.not_before <= now()),
-                   (SmtpAccount.paused_until.is_(None)) | (SmtpAccount.paused_until <= now())).distinct()))
+                   (SmtpAccount.paused_until.is_(None)) | (SmtpAccount.paused_until <= now()),
+                   or_(SmtpAccount.next_send_at.is_(None), SmtpAccount.next_send_at <= now(),
+                       and_(Send.kind == "reminder", SmtpAccount.last_send_at <= soonest))).distinct()))
 
 
 def usage_warnings() -> list[tuple[str, str, int]]:

@@ -141,6 +141,8 @@ def poll_account(account_id: UUID) -> None:
             row.imap_status, row.imap_detail = "failed", problem
         else:
             row.imap_status, row.imap_detail = "ok", ""
+            if row.imap_uidvalidity != validity:  # the first visit only notes the position
+                row.imap_since = now()
             row.imap_last_uid, row.imap_uidvalidity = last, validity
         s.commit()
 

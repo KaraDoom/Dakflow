@@ -54,6 +54,7 @@ You need:
 - **A host that allows outgoing email on ports 465 and 587.** Some hosts block them. Ask before you pay.
 - A domain that points to the server (an A record).
 - An email account for DakFlow's own messages, such as password links.
+- **A check inbox:** a new Gmail address that you use for nothing else. See below.
 - For public booking: two free [Cloudflare Turnstile](https://dash.cloudflare.com) keys.
 
 Steps:
@@ -82,6 +83,17 @@ location / {
 }
 ```
 
+### The check inbox
+
+DakFlow sends one email from each connected address to this inbox, and reads there whether SPF, DKIM and DMARC passed.
+**Without it, every customer stays at 10 emails a day.** The admin home page warns you while it is missing.
+
+1. Create a new Gmail address. Turn on two-step verification, then create an [app password](https://myaccount.google.com/apppasswords).
+2. In `.env`, set `CHECK_INBOX_EMAIL` to the address and `CHECK_INBOX_PASSWORD` to the app password. Leave the other `CHECK_INBOX` lines as they are.
+3. Run `docker compose up -d`.
+
+The test copy on your computer skips these checks, because its test mail server cannot do them.
+
 ### Looking after it
 
 | Job | Command |
@@ -105,7 +117,10 @@ Make a backup every day and keep it on another machine. `docker compose down -v`
 - DakFlow makes **non-GST invoices only**.
 - Customers connect with a server name and password (SMTP) on port 465, 587 or 2525. Gmail needs an app password. Microsoft 365 is not promised.
 - "Accepted by server" does not mean delivered. If a result is unclear, DakFlow asks the customer and does not send again.
-- A new customer can send 50 emails a day until you raise it in the admin panel.
+- An address sends one email every 5 to 20 seconds, so 50 emails take about 10 minutes. Appointment reminders go first, then other appointment emails.
+- An address can send 10 emails a day until its SPF, DKIM and DMARC checks pass. **Email accounts** shows the customer what to add.
+- After that it starts at 50 a day and grows to 500 while few emails bounce. It grows only if the bounce inbox is connected. Free addresses, such as gmail.com, stop at 100.
+- You can set a fixed number for a customer in the admin panel. Leave it empty for automatic. These numbers are in `backend/settings/plans.json`.
 - An appointment holds one email for its reminder when it is booked, so the reminder goes out even after the limit is reached.
 - Extra emails cannot be used while a plan has ended. They come back when the plan is renewed.
 - One row in an invoice CSV makes one invoice. Several items on one invoice need the form.

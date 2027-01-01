@@ -42,7 +42,7 @@ class Business(Base):
     invoice_prefix: Mapped[str] = mapped_column(default="INV-")
     next_invoice_number: Mapped[int] = mapped_column(Integer, default=1)
     status: Mapped[str] = mapped_column(String(20), default="active")
-    daily_limit: Mapped[int]
+    daily_limit: Mapped[int | None]  # set by the admin; empty means automatic, see pace.py
     created_at: Mapped[datetime] = now_col()
     __table_args__ = (CheckConstraint("status in ('active','suspended')"),)
 
@@ -193,7 +193,7 @@ class SmtpAccount(Base):
     security: Mapped[str] = mapped_column(String(10))
     username: Mapped[str]
     password_enc: Mapped[str]
-    daily_limit: Mapped[int]
+    daily_limit: Mapped[int]  # the provider's limit, typed by the customer
     status: Mapped[str] = mapped_column(String(10), default="untested")
     status_detail: Mapped[str] = mapped_column(default="")
     tested_at: Mapped[datetime | None]
@@ -202,6 +202,14 @@ class SmtpAccount(Base):
     dmarc: Mapped[str] = mapped_column(String(12), default="unchecked")
     checked_at: Mapped[datetime | None]
     check_token: Mapped[str] = mapped_column(default="")
+    check_waiting: Mapped[bool] = mapped_column(default=False)
+    check_sent_at: Mapped[datetime | None]
+    check_problem: Mapped[str] = mapped_column(default="")
+    dns_fixes: Mapped[list] = mapped_column(default=list)
+    last_send_at: Mapped[datetime | None]
+    next_send_at: Mapped[datetime | None]  # reminders do not wait for this
+    warm_step: Mapped[int] = mapped_column(default=0)
+    warm_since: Mapped[datetime] = now_col()
     paused_until: Mapped[datetime | None]
     pause_reason: Mapped[str] = mapped_column(default="")
     imap_host: Mapped[str] = mapped_column(default="")
@@ -212,6 +220,7 @@ class SmtpAccount(Base):
     imap_detail: Mapped[str] = mapped_column(default="")
     imap_uidvalidity: Mapped[int] = mapped_column(BigInteger, default=0)
     imap_last_uid: Mapped[int] = mapped_column(BigInteger, default=0)
+    imap_since: Mapped[datetime | None]  # bounces are known from this moment
     deleted_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = now_col()
     __table_args__ = (UniqueConstraint("business_id", "id"),)

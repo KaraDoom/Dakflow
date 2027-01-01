@@ -14,7 +14,7 @@ export default function Customer() {
 }
 
 function Details({ d, reload }: { d: any; reload: () => Promise<void> }) {
-  const [limit, setLimit] = useState(String(d.daily_limit)), [pay, setPay] = useState<any>(null), [key, renew] = useKey(), [done, setDone] = useState("");
+  const [limit, setLimit] = useState(String(d.fixed_limit ?? "")), [pay, setPay] = useState<any>(null), [key, renew] = useKey(), [done, setDone] = useState("");
   const act = useAction(), paying = useAction();
   const change = (body: any, message: string) => act.run(async () => { await api("PUT", `/admin/customers/${d.id}`, body); setDone(message); await reload(); });
   return <>
@@ -34,15 +34,16 @@ function Details({ d, reload }: { d: any; reload: () => Promise<void> }) {
         <h2>Email accounts</h2>
         {d.accounts.length ? <Table caption="Email accounts" rows={d.accounts} columns={[
           { label: "Address", main: true, cell: (r: any) => <>{r.from_email}<span className="sub">{r.host}</span></> }, { label: "State", cell: (r: any) => <Status of={r.status} /> },
-          { label: "SPF", cell: (r: any) => <Status of={r.spf} /> }, { label: "DKIM", cell: (r: any) => <Status of={r.dkim} /> }, { label: "DMARC", cell: (r: any) => <Status of={r.dmarc} /> }]} />
+          { label: "SPF", cell: (r: any) => <Status of={r.spf} /> }, { label: "DKIM", cell: (r: any) => <Status of={r.dkim} /> }, { label: "DMARC", cell: (r: any) => <Status of={r.dmarc} /> },
+          { label: "A day", right: true, cell: (r: any) => <span className="fig">{count(r.today_limit)}</span> }]} />
           : <Empty title="None connected yet" />}
       </div>
       <div className="stack">
         <h2>Usage</h2><Meter usage={d.usage} />
         <h2>Daily sending limit</h2>
-        <form className="stack" onSubmit={(e) => { e.preventDefault(); change({ daily_limit: Number(limit) }, "Daily limit saved."); }}>
-          <Field label="Emails a day" help={`${count(d.sent_today)} sent today.${d.needed_per_day > d.daily_limit ? ` This plan needs about ${d.needed_per_day} a day to use every email.` : ""}`}><input inputMode="numeric" value={limit} onChange={(e) => setLimit(e.target.value)} /></Field>
-          <div><Button type="submit" busy={act.busy} disabled={!/^\d+$/.test(limit) || Number(limit) === d.daily_limit}>Save limit</Button></div></form>
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); change({ daily_limit: limit === "" ? null : Number(limit) }, "Daily limit saved."); }}>
+          <Field label="Emails a day" help={`Leave empty for automatic: the limit grows while few emails bounce. Now ${count(d.daily_limit)} a day, ${count(d.sent_today)} sent today.${d.needed_per_day > d.daily_limit ? ` This plan needs about ${d.needed_per_day} a day to use every email.` : ""}`}><input inputMode="numeric" placeholder="Automatic" value={limit} onChange={(e) => setLimit(e.target.value)} /></Field>
+          <div><Button type="submit" busy={act.busy} disabled={!/^\d*$/.test(limit) || limit === String(d.fixed_limit ?? "")}>Save limit</Button></div></form>
         <h2>Account</h2>
         {!d.signed_up && <p className="small muted">They have not set a password yet.</p>}
         <div className="row"><Button busy={act.busy} onClick={() => act.run(async () => { await api("POST", `/admin/customers/${d.id}/password-link`); setDone(`A new password link was emailed to ${d.login_email}.`); })}>Email a password link</Button>

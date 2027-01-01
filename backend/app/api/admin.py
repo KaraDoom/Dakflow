@@ -7,8 +7,8 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 
-from .. import activity, invoicing, ledger, sender
-from ..config import limits, plan, plans
+from .. import activity, invoicing, ledger, pace, sender
+from ..config import plan, plans, settings
 from ..errors import Problem
 from ..invoicing import Email
 from ..models import (AbuseReport, Activity, Application, Batch, Business, Control, Payment, Send,
@@ -35,6 +35,8 @@ def dashboard(s: AdminDb):
         "unknown": count(Send, Send.status == "unknown"),
         "paused_batches": count(Batch, Batch.paused_reason != ""),
         "failed_accounts": count(SmtpAccount, SmtpAccount.status == "failed", SmtpAccount.deleted_at.is_(None)),
+        "check_inbox_ready": settings().check_inbox_ready or not settings().sender_checks,
+        "failed_checks": count(SmtpAccount, SmtpAccount.check_problem.not_in(["", "no inbox"]), SmtpAccount.deleted_at.is_(None)),
     }
 
 
@@ -172,7 +174,7 @@ def create_customer(data: CustomerIn, s: AdminDb):
             raise Problem("This application was already used.", 409)
     biz = Business(id=uuid4(), name=data.name.strip(), contact_name=data.contact_name.strip(), email=data.email,
                    phone=data.phone.strip(), address=data.address.strip(),
-                   daily_limit=limits()["new_account_daily_emails"])
+                   daily_limit=None)
     s.add(biz)
     s.flush()
     user = User(business_id=biz.id, email=data.email)
@@ -197,7 +199,8 @@ def customers(s: AdminDb, q: str = "", p: int = 1):
         query = query.where(or_(Business.name.icontains(q.strip(), autoescape=True),
                                 Business.email.icontains(q.strip(), autoescape=True)))
     rows, more = page(s, query, p)
-    return {"rows": [{"id": b.id, "name": b.name, "email": b.email, "status": b.status, "daily_limit": b.daily_limit,
+    daily = pace.business_limits(s, [r[0] for r in rows])
+    return {"rows": [{"id": b.id, "name": b.name, "email": b.email, "status": b.status, "daily_limit": daily[b.id],
                       "signed_up": ready, "plan": name, "plan_ends_at": ends, "created_at": b.created_at}
                      for b, ready, name, ends in rows], "more": more}
 
@@ -212,13 +215,13 @@ def customer(id: UUID, s: AdminDb):
     upcoming = s.scalars(select(Subscription).where(Subscription.business_id == id, Subscription.starts_at > now())).all()
     return {
         "id": b.id, "name": b.name, "contact_name": b.contact_name, "email": b.email, "phone": b.phone,
-        "address": b.address, "status": b.status, "daily_limit": b.daily_limit, "login_email": user.email,
+        "address": b.address, "status": b.status, "daily_limit": pace.business_limit(s, b), "fixed_limit": b.daily_limit, "login_email": user.email,
         "signed_up": user.password_hash is not None, "created_at": b.created_at, "usage": usage,
         "sent_today": sent_today(s, Send.business_id, id),
         "needed_per_day": -(-usage["plan_granted"] // 30) if usage["plan_granted"] else 0,
         "upcoming": [{"plan": x.plan_name, "starts_at": x.starts_at} for x in upcoming],
         "accounts": [{"id": a.id, "label": a.label, "from_email": a.from_email, "host": a.host, "status": a.status,
-                      "spf": a.spf, "dkim": a.dkim, "dmarc": a.dmarc, "daily_limit": a.daily_limit} for a in accounts],
+                      "spf": a.spf, "dkim": a.dkim, "dmarc": a.dmarc, "today_limit": pace.account_limit(b, a)} for a in accounts],
         "payments": [_payment_row(x, b.name) for x in pays]}
 
 
@@ -231,8 +234,9 @@ class CustomerUpdate(BaseModel):
 def update_customer(id: UUID, data: CustomerUpdate, s: AdminDb):
     find(s, Business, id)
     b = ledger.lock_business(s, id)
-    if data.daily_limit is not None and data.daily_limit != b.daily_limit:
-        activity.record(s, "admin", "Daily limit changed", f"{b.daily_limit} to {data.daily_limit}", id)
+    if "daily_limit" in data.model_fields_set and data.daily_limit != b.daily_limit:  # null means automatic
+        words = ["automatic" if n is None else str(n) for n in (b.daily_limit, data.daily_limit)]
+        activity.record(s, "admin", "Daily limit changed", " to ".join(words), id)
         b.daily_limit = data.daily_limit
     if data.status and data.status != b.status:
         activity.record(s, "admin", "Account suspended" if data.status == "suspended" else "Account active again", b.name, id)
@@ -257,7 +261,7 @@ def password_link(id: UUID, s: AdminDb):
 def sending_health(s: AdminDb):
     since = day_start()
     per_business = s.execute(
-        select(Business.id, Business.name, Business.daily_limit, Business.status,
+        select(Business,
                func.count().filter(Send.status == "accepted", Send.finished_at >= since),
                func.count().filter(Send.status == "queued"),
                func.count().filter(Send.status == "accepted"), func.count().filter(Send.status == "failed"),
@@ -268,8 +272,10 @@ def sending_health(s: AdminDb):
     broken = s.execute(select(SmtpAccount, Business.name).join(Business, Business.id == SmtpAccount.business_id)
                        .where(SmtpAccount.deleted_at.is_(None), or_(SmtpAccount.status == "failed",
                               SmtpAccount.imap_status == "failed", SmtpAccount.paused_until > now()))).all()
-    names = ("id", "name", "daily_limit", "status", "today", "waiting", "accepted", "failed", "unknown", "bounced")
-    return {"businesses": [dict(zip(names, r)) for r in per_business],
+    daily = pace.business_limits(s, [r[0] for r in per_business])
+    names = ("today", "waiting", "accepted", "failed", "unknown", "bounced")
+    return {"businesses": [{"id": b.id, "name": b.name, "daily_limit": daily[b.id], "status": b.status} | dict(zip(names, r))
+                           for b, *r in per_business],
             "paused": [{"id": b.id, "business_id": b.business_id, "business": n, "size": b.size, "reason": b.paused_reason,
                         "at": b.created_at} for b, n in paused],
             "accounts": [{"id": a.id, "business_id": a.business_id, "business": n, "from_email": a.from_email,
