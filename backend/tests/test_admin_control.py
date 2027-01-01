@@ -318,7 +318,7 @@ def test_deleting_a_customer_leaves_only_the_payments(admin, smtp):
     gone, stays = Tenant("Asha Studio", port=smtp.port), Tenant("Bilal Traders", port=smtp.port)
     fill(gone), fill(stays)
     before, url = rows_of(stays), f"/api/admin/customers/{gone.id}"
-    assert {"ledger", "sends", "invoices", "invoice_files", "appointments", "invitations", "rsvps", "suppressions"} <= rows_of(gone).keys()
+    assert {"ledger", "sends", "invoices", "invoice_files", "appointments", "invitations", "mailings", "rsvps", "suppressions"} <= rows_of(gone).keys()
     assert admin.post(f"{url}/delete", json={"name": "Bilal Traders"}).json()["field"] == "name" and rows_of(gone)["invoices"]
     assert stays.http.post(f"{url}/delete", json={"name": "Asha Studio"}).status_code == 401
     assert admin.post(f"{url}/delete", json={"name": " asha studio "}).status_code == 200

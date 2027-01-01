@@ -2,10 +2,11 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
+import { Addresses, people, queuedText } from "@/components/addresses";
 import { InvitationCard } from "@/components/card";
 import { EmailResult } from "@/components/emails";
 import { AccountField, Share, useAccounts } from "@/components/send";
-import { Button, Confirm, ErrorNote, Field, Head, Load, Note, Status } from "@/components/ui";
+import { Button, Confirm, ErrorNote, Head, Load, Note, Status } from "@/components/ui";
 import { api, useAction, useApi, useKey } from "@/lib/api";
 import { fileUrl } from "@/lib/files";
 import { count } from "@/lib/format";
@@ -41,14 +42,13 @@ function Counts({ emails }: { emails: Record<string, number> }) {
 
 function Mail({ id, reload }: { id: string; reload: () => Promise<void> }) {
   const accounts = useAccounts(), { busy, error, run } = useAction(), [key, renew] = useKey(), [emails, setEmails] = useState(""), [done, setDone] = useState("");
-  const n = new Set(emails.toLowerCase().split(/[\s,;]+/).filter(Boolean)).size;
+  const n = people(emails);
   const send = () => run(async () => {
     const r = await api("POST", `/invitations/${id}/send`, { key, smtp_account_id: accounts.chosen, emails }); renew(); setEmails("");
-    const skipped = [r.already && `${count(r.already)} already had it`, r.blocked && `${count(r.blocked)} opted out or bounced before`].filter(Boolean).join(", ");
-    setDone(`${count(r.queued)} ${r.queued === 1 ? "email is" : "emails are"} queued.${skipped ? ` Left out: ${skipped}.` : ""}`); await reload();
+    setDone(queuedText(r)); await reload();
   });
   return <section className="stack"><h2>Send by email</h2>
-    <Field label="Guests’ email addresses" help="One on each line, or with commas. Each person gets this invitation only once." error={error?.field === "emails" ? error.message : undefined}><textarea rows={3} value={emails} onChange={(e) => { setEmails(e.target.value); setDone(""); }} /></Field>
+    <Addresses label="Guests’ email addresses" value={emails} onChange={(v) => { setEmails(v); setDone(""); }} error={error?.field === "emails" ? error.message : undefined} />
     <AccountField from={accounts} emails={n || 1} />{error?.field !== "emails" && <ErrorNote error={error} />}
       <div className="row"><Button main busy={busy} disabled={!accounts.chosen || !n} onClick={send}>{n > 1 ? `Send ${count(n)} invitations` : "Send invitation"}</Button><span className="small muted">{n ? `Uses ${count(n)} ${n === 1 ? "email" : "emails"}. ` : ""}The email has the date as a calendar file (.ics).</span></div>
     {done && <Note kind="ok"><span>{done}</span></Note>}</section>;

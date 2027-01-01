@@ -11,8 +11,10 @@
 {% if body %}
 <p style="margin:16px 0 0;font-size:16px;line-height:1.5;white-space:pre-line">{{ body }}</p>
 {% endif %}
+{% if url %}
 <p style="margin:24px 0"><a href="{{ url }}" style="display:inline-block;background:#26201c;color:#fffdfb;text-decoration:none;font-size:16px;padding:13px 22px;border-radius:8px">{{ button }}</a></p>
-<p style="margin:0;font-size:14px;line-height:1.5;color:#6b625d">Questions? Contact {{ business }} at {{ contact }}.</p>
+{% endif %}
+<p style="margin:{% if url %}0{% else %}24px 0 0{% endif %};font-size:14px;line-height:1.5;color:#6b625d">Questions? Contact {{ business }} at {{ contact }}.{% if address %} {{ address }}{% endif %}</p>
 </td></tr></table>
 <p style="max-width:520px;margin:16px auto 0;font-size:12px;line-height:1.5;color:#6b625d"><a href="{{ optout }}" style="color:#6b625d">Stop emails from {{ business }}</a></p>
 </td></tr></table></body></html>

@@ -11,8 +11,7 @@ from fastapi import APIRouter, File, Request, Response, UploadFile
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
 from sqlalchemy import func, select
 
-from .. import activity, ledger, sender
-from ..config import limits
+from .. import activity, bulk, ledger
 from ..db import system_session
 from ..errors import Problem
 from ..invoicing import Email, once
@@ -199,37 +198,18 @@ class SendInvitation(BaseModel):
 @router.post("/invitations/{id}/send")
 def send(id: UUID, data: SendInvitation, s: TenantDb, business_id: BusinessId):
     """Each address gets this invitation once. Addresses that already have it are left out."""
-    check, wanted, wrong = TypeAdapter(Email), [], []
-    for part in filter(None, re.split(r"[\s,;]+", data.emails)):
-        try:
-            wanted.append(check.validate_python(part.strip("<>")))
-        except ValidationError:
-            wrong.append(part[:80])
-    if wrong:
-        raise Problem("These are not email addresses: " + ", ".join(wrong[:5]) + (" and more" if len(wrong) > 5 else ""),
-                      field="emails")
-    wanted = list(dict.fromkeys(wanted))
-    if len(wanted) > limits()["invitation_max_emails"]:
-        raise Problem(f"Send to at most {limits()['invitation_max_emails']} people at a time.", field="emails")
+    wanted = bulk.addresses(data.emails)
 
     def make():
         i = find(s, Invitation, id)
-        if s.get_one(Business, business_id).status != "active":
-            raise Problem("Your account is suspended. Contact us.", 403)
+        bulk.allowed(s.get_one(Business, business_id), len(wanted))
         if i.taken_down_at:
             raise Problem("This invitation was taken down and cannot be sent.", 409)
         if i.starts_at <= now():
             raise Problem("This event has already started.", 409)
-        have = set(s.scalars(select(Send.to_email).where(
-            Send.invitation_id == id, Send.to_email.in_(wanted), Send.status.not_in(["failed", "cancelled"]))))
-        blocked = sender.blocked_emails(s, business_id, wanted)
-        emails = [e for e in wanted if e not in have and e not in blocked]
-        if not emails:
-            raise Problem("Everyone on this list already has the invitation, opted out or bounced before.", 409)
-        sender.queue(s, sender.usable_account(s, data.smtp_account_id),
-                     [{"kind": "invitation", "invitation_id": id, "to_email": e} for e in emails])
-        activity.record(s, "customer", "Emails queued", f"{len(emails)} invitations", business_id)
-        return {"queued": len(emails), "already": len(have), "blocked": len(blocked.keys() - have)}
+        result = bulk.queue(s, business_id, data.smtp_account_id, wanted, "invitation", Send.invitation_id, id, "invitation")
+        activity.record(s, "customer", "Emails queued", f"{result['queued']} invitations", business_id)
+        return result
     result = once(s, business_id, data.key, make)
     s.commit()
     start_task(send_account, str(data.smtp_account_id))

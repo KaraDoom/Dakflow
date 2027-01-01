@@ -7,7 +7,7 @@ from email.utils import format_datetime, formataddr
 from zoneinfo import ZoneInfo
 
 from .config import settings
-from .models import Appointment, Business, Invitation, Invoice, InvoiceFile, ProposalVersion, Send, SmtpAccount
+from .models import Appointment, Business, Invitation, Mailing, Invoice, InvoiceFile, ProposalVersion, Send, SmtpAccount
 from .render import invoice_url, money, open_until, pdf_name, proposal_pdf_name, templates
 from .security import sign
 from .timeutil import now, zone_label
@@ -86,7 +86,7 @@ def calendar_file(a: Appointment, account: SmtpAccount, business: str, cancel: b
 
 def _message(account: SmtpAccount, send: Send, business: str, subject: str, template: str, **values) -> EmailMessage:
     token = sign("optout", str(send.id))
-    values |= {"business": business, "optout": f"{settings().public_url}/opt-out/{token}"}
+    values = {"url": "", "address": ""} | values | {"business": business, "optout": f"{settings().public_url}/opt-out/{token}"}
     m = EmailMessage()
     m["Subject"] = _line(subject)
     m["From"] = formataddr((account.from_name, account.from_email))
@@ -129,6 +129,11 @@ def build(s, account: SmtpAccount, send: Send) -> bytes:
                      button="See the invitation and reply", contact=biz.email)
         _attach_calendar(m, event_file(i, account), "PUBLISH", "invitation.ics")
         return m.as_bytes(policy=SMTP)
+
+    if send.kind == "mailing":
+        letter = s.get_one(Mailing, send.mailing_id)
+        return _message(account, send, biz.name, letter.subject, "notice", heading=letter.subject, lines=[], body=letter.body,
+                        contact=biz.email, address=_line(biz.address)).as_bytes(policy=SMTP)
 
     a = s.get_one(Appointment, send.appointment_id)
     zone = biz.timezone

@@ -275,8 +275,8 @@ def claim(account_id: UUID, take: bool = True) -> UUID | float | None:
                 .where(Send.smtp_account_id == account_id, Send.status == "queued", Batch.paused_reason == "",
                        (Send.not_before.is_(None)) | (Send.not_before <= now()))
                 # Reminders have a deadline, so they go first. Then other appointment emails: a client who just
-                # booked must not wait behind hundreds of invoices.
-                .order_by(case((Send.kind == "reminder", 0), (Send.appointment_id.is_not(None), 1), else_=2), Send.created_at, Send.id).limit(1).with_for_update(of=Send, skip_locked=True))
+                # booked must not wait behind hundreds of invoices. Bulk emails go last.
+                .order_by(case((Send.kind == "reminder", 0), (Send.appointment_id.is_not(None), 1), (Send.kind == "mailing", 3), else_=2), Send.created_at, Send.id).limit(1).with_for_update(of=Send, skip_locked=True))
             if not send:
                 return None
             reminder = send.kind == "reminder"

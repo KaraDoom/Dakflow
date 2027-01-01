@@ -36,7 +36,11 @@ def private_tries(a):
     Client().post(f"/api/public/invitations/{token}/rsvp", json={"name": "Meera", "contact": "9876543210", "answer": "yes"})
     guest = a.http.get(f"/api/invitations/{inv}/guests").json()["rows"][0]["id"]
     reminder = next(x.id for x in a.sends() if x.kind == "reminder")
+    letter = a.http.post("/api/mailings", json={"key": uuid4().hex, "smtp_account_id": str(a.account), "subject": "Closed on Monday",
+                                                "message": "See you on Tuesday.", "emails": "y@example.org"}).json()["id"]
     return [
+        ("GET", f"/api/mailings/{letter}", None),
+        ("POST", f"/api/mailings/{letter}/send", {"key": uuid4().hex, "smtp_account_id": str(a.account), "emails": "z@example.org"}),
         ("PUT", f"/api/services/{service}", {"name": "Haircut", "minutes": 30}),
         ("GET", f"/api/appointments/{appt}", None),
         ("POST", f"/api/emails/{reminder}/cancel", None),
@@ -79,7 +83,7 @@ def test_api_hides_other_businesses(pair):
     assert b.http.get("/api/smtp").json()[0]["id"] == str(b.account)
     assert [r["id"] for r in b.http.get("/api/invoices").json()["rows"]] == [mine]
     assert b.http.get("/api/emails").json()["rows"] == []
-    assert b.http.get("/api/appointments").json()["rows"] == [] and b.http.get("/api/invitations").json()["rows"] == []
+    assert b.http.get("/api/appointments").json()["rows"] == [] and b.http.get("/api/invitations").json()["rows"] == [] and b.http.get("/api/mailings").json()["rows"] == []
     assert b.usage()["used"] == 0 and a.usage()["used"] == 1
 
 

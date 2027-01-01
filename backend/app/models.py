@@ -387,6 +387,7 @@ class Send(Base):
     appointment_id: Mapped[UUID | None]
     invitation_id: Mapped[UUID | None]
     proposal_version_id: Mapped[UUID | None]
+    mailing_id: Mapped[UUID | None]
     message: Mapped[str] = mapped_column(default="")  # what the business wrote above the button of a proposal email
     attach_pdf: Mapped[bool] = mapped_column(default=False)
     to_email: Mapped[str]
@@ -411,14 +412,17 @@ class Send(Base):
         ForeignKeyConstraint(["business_id", "appointment_id"], ["appointments.business_id", "appointments.id"]),
         ForeignKeyConstraint(["business_id", "invitation_id"], ["invitations.business_id", "invitations.id"]),
         ForeignKeyConstraint(["business_id", "proposal_version_id"], ["proposal_versions.business_id", "proposal_versions.id"]),
+        ForeignKeyConstraint(["business_id", "mailing_id"], ["mailings.business_id", "mailings.id"]),
         CheckConstraint("status in ('queued','sending','accepted','failed','unknown','cancelled')", name="sends_status"),
-        CheckConstraint("kind in ('invoice','booking','change','cancel','reminder','kept','invitation','proposal')", name="sends_kind"),
-        CheckConstraint("num_nonnulls(invoice_id, appointment_id, invitation_id, proposal_version_id) = 1 "
+        CheckConstraint("kind in ('invoice','booking','change','cancel','reminder','kept','invitation','proposal','mailing')", name="sends_kind"),
+        CheckConstraint("num_nonnulls(invoice_id, appointment_id, invitation_id, proposal_version_id, mailing_id) = 1 "
                         "AND (invoice_id IS NULL) = (file_id IS NULL)", name="sends_subject"),
         # One reminder per appointment, and one open invitation per guest.
         Index("sends_one_reminder", "appointment_id", unique=True,
               postgresql_where=text("kind = 'reminder' and status <> 'cancelled'")),
         Index("sends_one_invitation", "invitation_id", "to_email", unique=True,
+              postgresql_where=text("status in ('queued','sending','unknown','accepted')")),
+        Index("sends_one_mailing", "mailing_id", "to_email", unique=True,
               postgresql_where=text("status in ('queued','sending','unknown','accepted')")),
         # An invoice cannot be queued twice at once, even from two browser tabs.
         Index("sends_one_open", "invoice_id", unique=True,
@@ -520,6 +524,17 @@ class Invitation(Base):
     rsvp_open: Mapped[bool] = mapped_column(default=True)
     public_token: Mapped[str] = mapped_column(unique=True)
     taken_down_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = now_col()
+    __table_args__ = (UniqueConstraint("business_id", "id"),)
+
+
+class Mailing(Base):
+    """One email that goes to many people, each in an email of their own."""
+    __tablename__ = "mailings"
+    id: Mapped[UUID] = pk()
+    business_id: Mapped[UUID] = biz_fk()
+    subject: Mapped[str]
+    body: Mapped[str]
     created_at: Mapped[datetime] = now_col()
     __table_args__ = (UniqueConstraint("business_id", "id"),)
 
@@ -682,7 +697,7 @@ TENANT_TABLES = {
     "invoice_items": "business_id", "invoice_files": "business_id", "batches": "business_id", "sends": "business_id",
     "suppressions": "business_id", "request_keys": "business_id",
     "calendars": "business_id", "services": "business_id", "blocked_dates": "business_id", "appointments": "business_id",
-    "invitations": "business_id", "rsvps": "business_id", "tax_counters": "business_id",
+    "invitations": "business_id", "mailings": "business_id", "rsvps": "business_id", "tax_counters": "business_id",
     "proposals": "business_id", "proposal_versions": "business_id", "proposal_pages": "business_id",
 }
 # Tables a customer session must never read.
