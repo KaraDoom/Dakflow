@@ -10,13 +10,13 @@ from . import activity
 from .api.auth import send_password_link
 from .db import system_session
 from .models import Admin, LoginSession
-from .sysmail import deliver
+from .services import send_own
 
 
 def main(args: list[str]) -> int:
     if args[:1] == ["test-email"] and len(args) == 2:
         try:
-            deliver(args[1], "Clivoy can send email", "This is a test from your Clivoy server. You do not need to do anything.\n")
+            send_own(args[1], "Clivoy can send email", "This is a test from your Clivoy server. You do not need to do anything.\n")
         except (OSError, SMTPException) as e:
             print(f"The email could not be sent: {e}")
             return 1

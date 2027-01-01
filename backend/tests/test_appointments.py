@@ -224,7 +224,7 @@ def test_public_booking_limits(shop):
 def test_captcha_is_checked_and_required_in_production(shop, monkeypatch):
     monkeypatch.setattr(settings(), "turnstile_site_key", "site")
     monkeypatch.setattr(settings(), "turnstile_secret_key", "secret")
-    monkeypatch.setattr(captcha, "_ask", lambda token, ip: {"success": token == "good"})
+    monkeypatch.setattr(captcha, "ask", lambda secret, token, ip: {"success": token == "good"})
     assert visit(shop, day(3)).status_code == 400
     assert visit(shop, day(3), captcha="bad").status_code == 400
     assert visit(shop, day(3), captcha="good").status_code == 200

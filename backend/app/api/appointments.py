@@ -15,6 +15,7 @@ from ..invoicing import once
 from ..messages import appointment_url
 from ..models import Appointment, BlockedDate, Business, Calendar, ProposalVersion, Send, Service, SmtpAccount
 from ..scheduling import CalendarIn, Client
+from ..services import live
 from ..tasks import send_account
 from ..timeutil import moment_of, now, today
 from .business import CsvIn, Key, _proposal_of, csv_file, like, send_row
@@ -45,7 +46,7 @@ def calendar(s: TenantDb, business_id: BusinessId):
     return {
         "enabled": c.enabled, "timezone": c.timezone, "smtp_account_id": c.smtp_account_id, "hours": c.hours,
         "url": f"{settings().public_url}/b/{c.public_token}", "taken_down": c.taken_down_at is not None,
-        "captcha_ready": settings().captcha_ready,
+        "captcha_ready": live().captcha_ready,
         "services": [{"id": x.id, "name": x.name, "minutes": x.minutes, "active": x.active}
                      for x in s.scalars(select(Service).order_by(Service.active.desc(), Service.created_at))],
         "blocked": [{"day": b.day, "note": b.note} for b in s.scalars(
@@ -296,7 +297,7 @@ def _open_calendar(s, token: str) -> tuple[Calendar, Business]:
 
 
 def _is_open(c: Calendar, biz: Business) -> bool:
-    return c.enabled and biz.status == "active" and settings().captcha_ready
+    return c.enabled and biz.status == "active" and "appointments" not in biz.features_off and live().captcha_ready
 
 
 def _business(biz: Business) -> dict:
@@ -327,7 +328,7 @@ def booking_page(token: str, request: Request, proposal: str = ""):
         about = _shown_proposal(s, proposal, biz.id)
         return {"business": _business(biz), "timezone": c.timezone, "open": _is_open(c, biz),
                 "proposal": {"title": about.title, "client_name": about.client_name} if about else None,
-                "captcha_key": settings().turnstile_site_key, "days_ahead": limits()["booking_days_ahead"],
+                "captcha_key": live().turnstile_site_key, "days_ahead": limits()["booking_days_ahead"],
                 "services": [{"id": x.id, "name": x.name, "minutes": x.minutes} for x in services]}
 
 
@@ -362,7 +363,7 @@ def book(token: str, data: PublicBooking, request: Request):
     rate_limit("book-ip", ip, 10, 3600)
     if data.company or data.start.tzinfo is None:
         raise Problem("This booking could not be made.")
-    captcha.check(data.captcha, ip)
+    captcha.check(live(), data.captcha, ip)
     with system_session() as s:
         c, biz = _open_calendar(s, token)
         rate_limit("book-email", data.client_email, 5, 86400)

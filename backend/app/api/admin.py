@@ -1,22 +1,24 @@
 from datetime import date
 from decimal import Decimal
-from typing import Literal
+from smtplib import SMTPException
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter
-from pydantic import BaseModel, Field, field_validator
+from fastapi import APIRouter, Response
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, or_, select
 
-from .. import activity, invoicing, ledger, pace, sender
+from .. import activity, invoicing, ledger, pace, sender, services, sysmail
 from ..config import plan, plans, settings
 from ..errors import Problem
 from ..invoicing import Email
-from ..models import (AbuseReport, Activity, Application, Batch, Business, CompanyDetails, Control, Payment, Send,
-                      SmtpAccount, Subscription, User)
+from ..models import (AbuseReport, Activity, Application, Batch, Business, Calendar, CompanyDetails, Control, Payment, Send,
+                      Service, SmtpAccount, Subscription, User)
 from ..sender import sent_today
 from ..timeutil import day_start, now, today
 from .auth import send_password_link
-from .common import AdminDb, find, page, usage_of
+from .business import _smtp_row
+from .common import FEATURES, AdminDb, AdminId, find, open_login, page, rate_limit, usage_of
 from .public import PAGES
 
 router = APIRouter(prefix="/admin")
@@ -24,6 +26,7 @@ router = APIRouter(prefix="/admin")
 
 @router.get("/dashboard")
 def dashboard(s: AdminDb):
+    c = services.live()
     count = lambda model, *where: s.scalar(select(func.count()).select_from(model).where(*where))
     return {
         "stop_all": s.get_one(Control, 1).stop_all,
@@ -35,7 +38,8 @@ def dashboard(s: AdminDb):
         "unknown": count(Send, Send.status == "unknown"),
         "paused_batches": count(Batch, Batch.paused_reason != ""),
         "failed_accounts": count(SmtpAccount, SmtpAccount.status == "failed", SmtpAccount.deleted_at.is_(None)),
-        "check_inbox_ready": settings().check_inbox_ready or not settings().sender_checks,
+        "check_inbox_ready": c.check_inbox_ready or not c.sender_checks,
+        "booking_ready": c.captcha_ready, "mail_problem": services.overview()["mail_problem"],
         "failed_checks": count(SmtpAccount, SmtpAccount.check_problem.not_in(["", "no inbox"]), SmtpAccount.deleted_at.is_(None)),
     }
 
@@ -51,6 +55,96 @@ def stop_all(data: Switch, s: AdminDb):
     activity.record(s, "admin", "All sending stopped" if data.on else "Sending allowed again")
     s.commit()
     return {"stop_all": data.on}
+
+
+# --- Clivoy's own services, and emails from the admin ----------------------------------------
+
+Group = Literal["email", "booking", "inbox"]
+Host = Annotated[str, Field(min_length=3, max_length=253, pattern=r"^[A-Za-z0-9.-]+$")]
+Port = Annotated[int, Field(ge=1, le=65535)]
+Secret = Annotated[str, Field(default="", max_length=500)]  # empty keeps the saved one
+
+
+class Trimmed(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class EmailService(Trimmed):
+    system_smtp_host: Host
+    system_smtp_port: Port
+    system_smtp_security: Literal["ssl", "starttls", "none"]
+    system_smtp_username: str = Field(default="", max_length=320)
+    system_smtp_password: Secret
+    system_from_email: Email
+    admin_notify_email: Email
+
+
+class BookingService(Trimmed):
+    turnstile_site_key: str = Field(min_length=10, max_length=100, pattern=r"^[\w-]+$")
+    turnstile_secret_key: Secret
+
+
+class InboxService(Trimmed):
+    check_inbox_email: Email
+    check_inbox_password: Secret
+    check_inbox_imap_host: Host
+    check_inbox_imap_port: Port
+    check_inbox_username: str = Field(default="", max_length=320)
+    check_inbox_auth_server: Host
+
+
+@router.get("/services")
+def get_services(_: AdminId):
+    return services.overview()
+
+
+def _save_service(s, group: str, data: BaseModel) -> dict:
+    services.save(s, group, data.model_dump())
+    activity.record(s, "admin", "Set-up changed", group)
+    s.commit()
+    return services.overview()
+
+
+@router.put("/services/email")
+def save_email_service(data: EmailService, s: AdminDb):
+    return _save_service(s, "email", data)
+
+
+@router.put("/services/booking")
+def save_booking_service(data: BookingService, s: AdminDb):
+    return _save_service(s, "booking", data)
+
+
+@router.put("/services/inbox")
+def save_inbox_service(data: InboxService, s: AdminDb):
+    return _save_service(s, "inbox", data)
+
+
+@router.delete("/services/{group}")
+def forget_service(group: Group, s: AdminDb):
+    services.forget(s, group)
+    activity.record(s, "admin", "Set-up changed", f"{group}: the .env file is used again")
+    s.commit()
+    return services.overview()
+
+
+class Letter(Trimmed):
+    to: Email
+    subject: str = Field(min_length=1, max_length=200)
+    message: str = Field(min_length=1, max_length=5000)
+
+
+@router.post("/email")
+def write_email(data: Letter, s: AdminDb, admin_id: AdminId):
+    """One email from Clivoy's own address. It is sent now, so the admin sees the server's answer."""
+    rate_limit("write-email", str(admin_id), 60, 3600)
+    try:
+        services.send_own(data.to, data.subject, data.message + "\n")
+    except (OSError, SMTPException) as e:
+        raise Problem(f"The email was not sent. {sysmail.explain(e)}", 502)
+    activity.record(s, "admin", "Email sent", f"{data.to}: {data.subject}", s.scalar(select(User.business_id).where(User.email == data.to)))
+    s.commit()
+    return {"ok": True}
 
 
 # --- Company details ----------------------------------------------------------------------
@@ -239,6 +333,16 @@ def customers(s: AdminDb, q: str = "", p: int = 1):
                      for b, ready, name, ends in rows], "more": more}
 
 
+def _booking(s, b: Business) -> dict:
+    """Whether clients can book online, and what is missing if they cannot."""
+    c = s.get(Calendar, b.id)
+    services_ready = s.scalar(select(Service.id).where(Service.business_id == b.id, Service.active).limit(1)) is not None
+    missing = [what for what, wrong in (
+        ("keys", not services.live().captcha_ready), ("off", "appointments" in b.features_off), ("suspended", b.status != "active"),
+        ("taken_down", bool(c and c.taken_down_at)), ("service", not services_ready), ("customer", not (c and c.enabled))) if wrong]
+    return {"open": not missing, "missing": missing, "url": f"{settings().public_url}/b/{c.public_token}" if c and not missing else None}
+
+
 @router.get("/customers/{id}")
 def customer(id: UUID, s: AdminDb):
     b = find(s, Business, id)
@@ -254,14 +358,15 @@ def customer(id: UUID, s: AdminDb):
         "sent_today": sent_today(s, Send.business_id, id),
         "needed_per_day": -(-usage["plan_granted"] // 30) if usage["plan_granted"] else 0,
         "upcoming": [{"plan": x.plan_name, "starts_at": x.starts_at} for x in upcoming],
-        "accounts": [{"id": a.id, "label": a.label, "from_email": a.from_email, "host": a.host, "status": a.status,
-                      "spf": a.spf, "dkim": a.dkim, "dmarc": a.dmarc, "today_limit": pace.account_limit(b, a)} for a in accounts],
+        "accounts": [_smtp_row(s, a) for a in accounts],
+        "features": {f: f not in b.features_off for f in FEATURES}, "booking": _booking(s, b),
         "payments": [_payment_row(x, b.name) for x in pays]}
 
 
 class CustomerUpdate(BaseModel):
     daily_limit: int | None = Field(default=None, ge=0, le=100_000)
     status: Literal["active", "suspended"] | None = None
+    features: dict[Literal[tuple(FEATURES)], bool] = {}
 
 
 @router.put("/customers/{id}")
@@ -272,9 +377,25 @@ def update_customer(id: UUID, data: CustomerUpdate, s: AdminDb):
         words = ["automatic" if n is None else str(n) for n in (b.daily_limit, data.daily_limit)]
         activity.record(s, "admin", "Daily limit changed", " to ".join(words), id)
         b.daily_limit = data.daily_limit
+    for name, on in data.features.items():
+        if on == (name in b.features_off):
+            b.features_off = [f for f in FEATURES if (f in b.features_off if f != name else not on)]
+            activity.record(s, "admin", "Feature turned on" if on else "Feature turned off", name, id)
     if data.status and data.status != b.status:
         activity.record(s, "admin", "Account suspended" if data.status == "suspended" else "Account active again", b.name, id)
         b.status = data.status
+    s.commit()
+    return {"ok": True}
+
+
+@router.post("/customers/{id}/open")
+def open_customer(id: UUID, response: Response, s: AdminDb, admin_id: AdminId):
+    """The admin works in the customer's account, without their password. The log shows what the admin did."""
+    user = s.scalar(select(User).where(User.business_id == id))
+    if not user:
+        raise Problem("Not found.", 404)
+    open_login(response, s, user_id=user.id, admin_id=admin_id)
+    activity.record(s, "admin", "Customer account opened", "", id)
     s.commit()
     return {"ok": True}
 

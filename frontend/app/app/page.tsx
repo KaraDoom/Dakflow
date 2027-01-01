@@ -7,14 +7,14 @@ import { useApi } from "@/lib/api";
 import { count, money, when } from "@/lib/format";
 
 export default function Home() {
-  const from = useApi("/dashboard", 30000);
+  const from = useApi("/dashboard", 30000), me = useApi("/me"), invoices = !!me.data && !me.data.features_off.includes("invoices");
   return <>
-    <Head title="Home"><Link className="btn btn--main" href="/app/invoices/new">Create invoice</Link></Head>
+    <Head title="Home">{invoices && <Link className="btn btn--main" href="/app/invoices/new">Create invoice</Link>}</Head>
     <Load from={from}>{(d) => {
       const steps = [
         [d.details_ready, "Add your address and how clients can pay you", "/app/settings", "Open settings"],
         [d.smtp_ready, "Connect your email account and test it", d.smtp_count ? "/app/email-accounts" : "/app/email-accounts/new", d.smtp_count ? "Test account" : "Connect email"],
-        [!!Object.keys(d.counts).length, "Create your first invoice", "/app/invoices/new", "Create invoice"],
+        ...(invoices ? [[!!Object.keys(d.counts).length, "Create your first invoice", "/app/invoices/new", "Create invoice"] as const] : []),
       ] as const;
       const go = (href: string, text: string) => <Link className="btn" href={href}>{text}</Link>, one = (n: number, single: string, many: string) => n === 1 ? `1 ${single}` : `${count(n)} ${many}`;
       const alerts: { key: string; text: React.ReactNode; sub?: string; action: React.ReactNode }[] = [

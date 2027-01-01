@@ -9,10 +9,11 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from . import activity, invoicing, sender
-from .config import limits, settings
+from .config import limits
 from .errors import Problem
 from .invoicing import Email
 from .models import Appointment, BlockedDate, Business, Calendar, Send, Service
+from .services import live
 from .timeutil import moment_of, now
 
 REMIND_BEFORE = timedelta(hours=24)
@@ -288,7 +289,7 @@ def save_calendar(s, c: Calendar, d: CalendarIn) -> None:
             raise Problem("Add a service first.")
         if not any(d.hours):
             raise Problem("Add working hours first.", field="hours")
-        if not settings().captcha_ready:
+        if not live().captcha_ready:
             raise Problem("Online booking is not switched on yet. Contact us.", 409)
     elif d.smtp_account_id:
         sender.usable_account(s, d.smtp_account_id)
