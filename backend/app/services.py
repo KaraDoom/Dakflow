@@ -9,7 +9,7 @@ import smtplib
 
 from sqlalchemy import select
 
-from . import captcha, sysmail
+from . import captcha, outside, sysmail
 from .config import Settings, settings
 from .db import system_session
 from .errors import Problem
@@ -25,11 +25,14 @@ GROUPS = {
     "booking": ("turnstile_site_key", "turnstile_secret_key"),
     "inbox": ("check_inbox_email", "check_inbox_password", "check_inbox_imap_host", "check_inbox_imap_port",
               "check_inbox_username", "check_inbox_auth_server"),
+    **{p: (f"{p}_client_id", f"{p}_client_secret") for p in outside.PROVIDERS},
 }
-SECRETS = {"email": "system_smtp_password", "booking": "turnstile_secret_key", "inbox": "check_inbox_password"}
+SECRETS = {"email": "system_smtp_password", "booking": "turnstile_secret_key", "inbox": "check_inbox_password",
+           **{p: f"{p}_client_secret" for p in outside.PROVIDERS}}
 # A saved secret may only go to the place it was typed for, so it is asked again when one of these changes.
 TIED = {"email": ("system_smtp_host", "system_smtp_port", "system_smtp_username"), "booking": ("turnstile_site_key",),
-        "inbox": ("check_inbox_imap_host", "check_inbox_imap_port", "check_inbox_username", "check_inbox_email")}
+        "inbox": ("check_inbox_imap_host", "check_inbox_imap_port", "check_inbox_username", "check_inbox_email"),
+        **{p: (f"{p}_client_id",) for p in outside.PROVIDERS}}
 
 
 def _saved(s, lock=False) -> tuple[ServiceSettings | None, dict]:
@@ -51,8 +54,9 @@ def overview() -> dict:
         row, saved = _saved(s)
     c = live()
     ready = {"email": bool(c.system_smtp_host and c.system_from_email), "booking": bool(c.turnstile_site_key and c.turnstile_secret_key),
-             "inbox": c.check_inbox_ready}
+             "inbox": c.check_inbox_ready, **{p: all(outside.keys(c, p)) for p in outside.PROVIDERS}}
     return {"mail_problem": row.mail_problem if row else "", "mail_problem_at": row.mail_problem_at if row else None,
+            "addresses": {p: outside.redirect_url(p) for p in outside.PROVIDERS},
             "test_copy": settings().allow_private_smtp,
             "groups": {g: {"values": {k: getattr(c, k) for k in keys if k != SECRETS[g]}, "has_secret": bool(getattr(c, SECRETS[g])),
                            "ready": ready[g], "from_panel": g in saved} for g, keys in GROUPS.items()}}
@@ -78,6 +82,8 @@ def _try(group: str, c: Settings) -> None:
             raise Problem("Not saved, because Cloudflare could not be reached. Try again in a minute.", 503)
         if "invalid-input-secret" in errors or "missing-input-secret" in errors:
             raise Problem("Cloudflare does not know this secret key. Copy it again.", field="turnstile_secret_key")
+    elif group in outside.PROVIDERS:
+        outside.check_keys(c, group)
     else:
         if not local and c.check_inbox_imap_port not in IMAP_PORTS:
             raise Problem("Use port 993.", field="check_inbox_imap_port")

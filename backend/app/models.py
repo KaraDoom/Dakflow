@@ -535,11 +535,17 @@ class Appointment(Base):
     proposal_id: Mapped[UUID | None]  # booked with the button on this proposal
     public_token: Mapped[str] = mapped_column(unique=True)
     taken_down_at: Mapped[datetime | None]
+    # Its events in connected accounts, and when a worker should next bring them in line. See outside.py.
+    outside: Mapped[dict] = mapped_column(default=dict)
+    sync_at: Mapped[datetime | None]
+    sync_tries: Mapped[int] = mapped_column(default=0)
+    sync_problem: Mapped[str] = mapped_column(default="")
     created_at: Mapped[datetime] = now_col()
     __table_args__ = (
         UniqueConstraint("business_id", "id"),
         ForeignKeyConstraint(["business_id", "proposal_id"], ["proposals.business_id", "proposals.id"]),
         Index("appointments_proposal", "proposal_id"),
+        Index("appointments_to_sync", "sync_at", postgresql_where=text("sync_at is not null")),
         ForeignKeyConstraint(["business_id", "service_id"], ["services.business_id", "services.id"]),
         CheckConstraint("status in ('pending','booked','confirmed','cancelled')"),
         CheckConstraint("source in ('link','form','csv')"),
@@ -548,6 +554,24 @@ class Appointment(Base):
         ExcludeConstraint(("business_id", "="), (func.tstzrange(literal_column("starts_at"), literal_column("ends_at")), "&&"),
                           where=text("status <> 'cancelled'"), using="gist", name="appointments_no_overlap"),
     )
+
+
+class Connection(Base):
+    """An account of the business at Google, Microsoft or Zoom. The keys are stored encrypted."""
+    __tablename__ = "connections"
+    business_id: Mapped[UUID] = mapped_column(ForeignKey("businesses.id"), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(9), primary_key=True)
+    account: Mapped[str]
+    refresh_enc: Mapped[str]
+    access_enc: Mapped[str]
+    expires_at: Mapped[datetime]
+    use_busy: Mapped[bool] = mapped_column(default=True)
+    add_events: Mapped[bool] = mapped_column(default=True)
+    busy: Mapped[list] = mapped_column(default=list)  # start and end only, never what the event is about
+    busy_at: Mapped[datetime | None]
+    problem: Mapped[str] = mapped_column(default="")
+    created_at: Mapped[datetime] = now_col()
+    __table_args__ = (CheckConstraint("provider in ('google','microsoft','zoom')"),)
 
 
 class Invitation(Base):
@@ -792,7 +816,7 @@ TENANT_TABLES = {
     "suppressions": "business_id", "request_keys": "business_id",
     "calendars": "business_id", "services": "business_id", "blocked_dates": "business_id", "appointments": "business_id",
     "invitations": "business_id", "mailings": "business_id", "rsvps": "business_id", "tax_counters": "business_id",
-    "proposals": "business_id", "proposal_versions": "business_id", "proposal_pages": "business_id",
+    "connections": "business_id", "proposals": "business_id", "proposal_versions": "business_id", "proposal_pages": "business_id",
 }
 # Tables a customer session must never read.
 SYSTEM_TABLES = ["users", "admins", "auth_tokens", "sessions", "applications", "abuse_reports", "activity", "company_details",

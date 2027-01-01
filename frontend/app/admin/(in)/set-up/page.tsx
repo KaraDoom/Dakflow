@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Button, Confirm, ErrorNote, Field, Head, Load, Note, Status, Password } from "@/components/ui";
+import { Copy } from "@/components/send";
 import { ApiError, api, useAction, useApi } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 
@@ -31,12 +32,23 @@ export default function SetUp() {
             <Field label="Inbox port" error={wrong("check_inbox_imap_port")}><input {...on("check_inbox_imap_port")} inputMode="numeric" /></Field></div>
           <Field label="Inbox username" optional help="Only if it is not the address." error={wrong("check_inbox_username")}><input {...on("check_inbox_username")} autoCapitalize="none" autoComplete="off" /></Field>
           <Field label="Name in Authentication-Results" help="The first word after “Authentication-Results:” in an email this inbox received." error={wrong("check_inbox_auth_server")}><input {...on("check_inbox_auth_server")} autoCapitalize="none" autoComplete="off" /></Field></div></details></>}</Part>
+      {OUTSIDE.map((o) => <Part key={o.group} d={d} group={o.group} title={o.title} about={o.about} test="Save and test" done="Saved. Customers can now connect their account." reload={from.reload}>{(on, wrong) => <>
+        <p className="help">Make the keys at <a href={o.at} target="_blank" rel="noreferrer">{o.place}</a>. Enter this address there as the redirect URL:</p>
+        <pre className="code">{d.addresses[o.group]}</pre><div><Copy text={d.addresses[o.group]} label="Copy address" /></div>
+        <Field label={o.id} error={wrong(`${o.group}_client_id`)}><input {...on(`${o.group}_client_id`)} autoCapitalize="none" autoComplete="off" /></Field>
+        <Secret label={o.secret} name={`${o.group}_client_secret`} on={on} wrong={wrong} saved={d.groups[o.group].has_secret} /></>}</Part>)}
     </>}</Load></>;
 }
 
+const OUTSIDE = [
+  { group: "google", title: "Google Calendar and Meet", about: "Lets customers connect their Google Calendar. Until Google has checked Clivoy, at most 100 people can connect, and they see a warning first.", at: "https://console.cloud.google.com/auth/clients", place: "Google Cloud", id: "Client ID", secret: "Client secret" },
+  { group: "microsoft", title: "Outlook and Teams", about: "Lets customers connect their Outlook calendar. Teams links need Microsoft 365 for work or school.", at: "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade", place: "Microsoft Entra", id: "Application (client) ID", secret: "Client secret value" },
+  { group: "zoom", title: "Zoom", about: "Lets customers get a new Zoom meeting for each booking. Until Zoom has approved Clivoy, only people in your own Zoom account can connect.", at: "https://marketplace.zoom.us/user/build", place: "Zoom App Marketplace", id: "Client ID", secret: "Client secret" },
+] as const;
+
 type Inputs = (k: string) => { value: string; onChange: (e: any) => void };
 type Wrong = (k: string) => string | undefined;
-const SECRET = { email: "system_smtp_password", booking: "turnstile_secret_key", inbox: "check_inbox_password" };
+const SECRET = { email: "system_smtp_password", booking: "turnstile_secret_key", inbox: "check_inbox_password", google: "google_client_secret", microsoft: "microsoft_client_secret", zoom: "zoom_client_secret" };
 const GMAIL: Record<string, string> = { check_inbox_imap_host: "imap.gmail.com", check_inbox_imap_port: "993", check_inbox_auth_server: "mx.google.com" };
 
 function Part({ d, group, title, about, test, done, reload, children }: { d: any; group: keyof typeof SECRET; title: string; about: string; test: string; done: string; reload: () => Promise<void>;

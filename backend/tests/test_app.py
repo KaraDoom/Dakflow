@@ -151,7 +151,7 @@ def test_production_refuses_unsafe_settings():
     good = dict(environment="production", database_url="x", encryption_keys="x", link_signing_key="k" * 32,
                 public_url="https://clivoy.example", system_smtp_security="ssl", allow_private_smtp=False)
     Settings(**good)
-    for bad in ({"allow_private_smtp": True}, {"public_url": "http://x"}, {"system_smtp_security": "none"}, {"link_signing_key": "short"}):
+    for bad in ({"allow_private_smtp": True}, {"public_url": "http://x"}, {"system_smtp_security": "none"}, {"link_signing_key": "short"}, {"outside_test_url": "http://x"}):
         with pytest.raises(ValueError):
             Settings(**{**good, **bad})
 

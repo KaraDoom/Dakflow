@@ -6,7 +6,7 @@ import { Addresses, people, queuedText } from "@/components/addresses";
 import { guestList, GuestsField, usesText } from "@/components/appointments";
 import { AccountField, type Accounts, Copy, useAccounts } from "@/components/send";
 import { DateAndTime } from "@/components/moment";
-import { WAYS } from "@/components/ways";
+import { MAKERS, WAYS } from "@/components/ways";
 import { Button, Empty, ErrorNote, Field, Head, Load, Note } from "@/components/ui";
 import { api, useAction, useApi, useKey } from "@/lib/api";
 import { count, length } from "@/lib/format";
@@ -31,7 +31,7 @@ function Form({ calendar, types }: { calendar: any; types: any[] }) {
     const r = await api("POST", "/appointments", { ...f, start, guests: guestList(guests), smtp_account_id: accounts.chosen, key }); router.push(`/app/appointments/${r.id}`); }); }}>
     {typeField(types, f.service_id, (id) => setF({ ...f, service_id: id, way: types.find((t) => t.id === id).ways[0].kind }))}
     {type.ways.length > 1 && <Field label="How you meet"><select {...on("way")}>{type.ways.map((w: any) => <option key={w.kind} value={w.kind}>{WAYS[w.kind].name}</option>)}</select></Field>}
-    {f.way === "video" && <Field label="Link to the video call" optional={!!way.link} error={wrong("link")} help={way.link ? "Without one: the link of this meeting type." : "You can also add it later."}><input {...on("link")} type="url" inputMode="url" placeholder="https://" /></Field>}
+    {f.way === "video" && <Field label="Link to the video call" optional={!!(way.link || way.make)} error={wrong("link")} help={way.make ? `Without one: a new ${MAKERS[way.make]} link.` : way.link ? "Without one: the link of this meeting type." : "You can also add it later."}><input {...on("link")} type="url" inputMode="url" placeholder="https://" /></Field>}
     {f.way === "client_place" && <Field label="Client’s address" error={wrong("address")}><textarea {...on("address")} rows={2} maxLength={300} /></Field>}
     <DateAndTime service={f.service_id} zone={calendar.timezone} onChange={setStart} />
     <h2>Client</h2>

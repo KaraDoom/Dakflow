@@ -13,11 +13,11 @@ from pydantic import AfterValidator, BaseModel, Field, TypeAdapter, ValidationEr
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from . import activity, invoicing, sender
+from . import activity, invoicing, outside, sender
 from .config import limits, settings
 from .errors import Problem
 from .invoicing import Email
-from .models import Appointment, BlockedDate, Business, Calendar, Send, Service
+from .models import Appointment, BlockedDate, Business, Calendar, Connection, Send, Service
 from .questions import Color, Link, Questions, Reminders
 from .services import live
 from .timeutil import moment_of, now
@@ -109,6 +109,8 @@ def free_times(s, c: Calendar, r: Rules, first: date, days: int, skip: UUID | No
     range_start = datetime.combine(first, time(), zone)
     busy = _busy(s, c.business_id, range_start, range_start + timedelta(days=days + 1), skip, r.gap)
     special = _special(s, c, first, first + timedelta(days=days))
+    busy += [(a, b, timedelta(minutes=r.gap), None) for a, b in outside.busy(
+        s, c.business_id, range_start, range_start + timedelta(days=days + 1), s.get(Appointment, skip) if skip else None)]
     step, length, out = timedelta(minutes=r.step), timedelta(minutes=r.minutes), {}
     for n in range(days):
         day = first + timedelta(days=n)
@@ -149,16 +151,19 @@ Kind = Literal["phone", "video", "in_person", "client_place"]
 
 
 class Way(BaseModel):
-    """`caller` and `phone` are for a phone call, `link` for a video call and `address` for a place of the business.
-    Empty means the phone number or address in Settings, and a video link that follows later."""
+    """`caller` and `phone` are for a phone call, `link` or `make` for a video call and `address` for a place of the
+    business. `make` is the connected account that makes a new link for each meeting. Empty means the phone number or address in Settings, and a video link that follows later."""
     kind: Kind
     caller: Literal["us", "client"] = "us"
     phone: str = Field(default="", max_length=30)
     link: Link = ""
+    make: Literal["", "google", "microsoft", "zoom"] = ""
     address: str = Field(default="", max_length=300)
 
     def tidy(self) -> dict:
         keep = {"phone": ("caller", "phone") if self.caller == "client" else ("caller",), "video": ("link",), "in_person": ("address",)}
+        if self.kind == "video" and self.make:
+            return {"kind": "video", "link": "", "make": self.make}
         return {"kind": self.kind} | {k: getattr(self, k).strip() for k in keep.get(self.kind, ())}
 
 
@@ -179,7 +184,7 @@ def _way(biz: Business, x: Service, kind: str | None, phone: str, address: str, 
             raise Problem("An address is needed for the visit.", field="address")
         way["address"] = address.strip()
     if way["kind"] == "video" and link:
-        way["link"] = link
+        way = {"kind": "video", "link": link}
     return way
 
 
@@ -207,10 +212,11 @@ def people(a: Appointment) -> list[str]:
 
 
 def _emails(s, a: Appointment, account, kinds: list[str], to: list[str] | None = None) -> None:
+    hold = {"not_before": now() + outside.HOLD} if outside.needs_link(a) and a.sync_at else {}
     for email in to or people(a):
         for kind in kinds:
             if kind != "reminder":
-                sender.queue(s, account, [{"kind": kind, "appointment_id": a.id, "to_email": email}])
+                sender.queue(s, account, [{"kind": kind, "appointment_id": a.id, "to_email": email, **(hold if kind in ("booking", "change") else {})}])
         if "reminder" in kinds:
             _remind(s, a, account, email)
 
@@ -248,6 +254,7 @@ def book(s, biz: Business, c: Calendar, service: Service, start: datetime, clien
                     guests=_guests(client.client_email, guests), price=service.price, currency=biz.currency, reminders=service.reminders)
     s.add(a)
     _save(s)
+    outside.touch(s, a)
     try:
         with s.begin_nested():
             _check_can_email(s, a)
@@ -318,6 +325,7 @@ def cancel(s, a: Appointment, c: Calendar, by_client: bool, message: str = "") -
     waited = a.status == "pending"
     a.status, a.requested_start, a.message = "cancelled", None, message.strip()
     a.sequence += 1
+    outside.touch(s, a)
     _stop_waiting(s, a, "The appointment was cancelled")
     if by_client:
         activity.record(s, "visitor", "Appointment cancelled by client", "", a.business_id)
@@ -334,6 +342,7 @@ def accept(s, a: Appointment, c: Calendar) -> None:
     if a.starts_at <= now():
         raise Problem("This time has passed.", 409)
     a.status = "booked"
+    outside.touch(s, a)
     _notify(s, a, c, ["booking", "reminder"])
 
 
@@ -348,6 +357,7 @@ def move(s, a: Appointment, c: Calendar, start: datetime, message: str = "") -> 
     a.starts_at, a.ends_at, a.requested_start, a.status, a.message = start, start + length, None, "booked", message.strip()
     a.sequence += 1
     _save(s, "Another appointment is already at that time.")
+    outside.touch(s, a)
     _notify(s, a, c, ["change", "reminder"])
 
 
@@ -356,18 +366,42 @@ def change_way(s, a: Appointment, c: Calendar, way: Way, message: str = "") -> N
     if a.status == "cancelled" or a.starts_at <= now():
         raise Problem("This appointment is over or cancelled.", 409)
     new = way.tidy()
+    if new.get("make"):
+        outside_ready(s, a.business_id, [new])
+        if new["make"] == a.way.get("make"):
+            new["link"] = a.way.get("link", "")
     if new["kind"] == "phone" and new["caller"] == "us" and not a.client_phone:
         raise Problem("The client gave no phone number.", 409)
     if new["kind"] == "client_place":
         if not way.address.strip():
             raise Problem("An address is needed for the visit.", field="address")
         new["address"] = way.address.strip()
-    if new == a.way:
+    if new == a.way or new["kind"] == "video" == a.way["kind"] and new.get("link") and new["link"] == a.way.get("link"):
         return
     a.way, a.message = new, message.strip()
     a.sequence += 1
+    outside.touch(s, a)
     if a.status != "pending":
         _notify(s, a, c, ["change"])
+
+
+def link_ready(s, a: Appointment) -> bool:
+    """The video link came. Emails that wait for it may leave. Whoever already got one without it gets the link now.
+    The business must be locked."""
+    waits = select(Send.to_email).where(Send.appointment_id == a.id, Send.status == "queued", Send.kind.in_(["booking", "change"]))
+    told = [e for e in people(a) if e not in set(s.scalars(waits))]
+    outside.release(s, a)
+    if told and s.scalar(select(Send.id).where(Send.appointment_id == a.id, Send.kind.in_(["booking", "change"]), Send.status.in_(["sending", "accepted", "unknown"])).limit(1)):
+        a.sequence += 1
+        a.message = ""
+        _notify(s, a, s.get_one(Calendar, a.business_id), ["change"], told)
+    return True
+
+
+def outside_ready(s, business_id: UUID, ways: list[dict]) -> None:
+    for w in ways:
+        if w.get("make") and not s.get(Connection, (business_id, w["make"])):
+            raise Problem(f"Connect {outside.PROVIDERS[w['make']].name} first, under Calendar and video.", field="ways")
 
 
 def set_guests(s, a: Appointment, c: Calendar, guests: list[Guest]) -> None:
@@ -475,6 +509,8 @@ def preview(s, c: Calendar, content: str, mapping: dict[str, str]) -> list[dict]
             end = start + timedelta(minutes=service.minutes)
             if any(x < end and y > start for x, y, *_ in _busy(s, c.business_id, start, end)):
                 errors.append("Clashes with an appointment in your calendar.")
+            if outside.busy(s, c.business_id, start, end):
+                warnings.append("Your connected calendar is busy then.")
             other = next((r for a, b, r in taken if a < end and b > start), None)
             if other:
                 errors.append(f"Clashes with row {other} in this file.")
@@ -594,7 +630,9 @@ def fill_service(s, x: Service, d: ServiceIn) -> None:
             raise Problem("You already have a meeting type with this name.", field="name")
         x.name = name
     if "ways" in d.model_fields_set:
-        x.ways = [w.tidy() for w in d.ways]
+        ways = [w.tidy() for w in d.ways]
+        outside_ready(s, x.business_id, ways)
+        x.ways = ways
     if "hours" in d.model_fields_set:
         x.hours = plain_hours(d.hours) if d.hours else None
     taken = lambda slug: s.scalar(select(Service.id).where(Service.slug == slug, Service.id != x.id))

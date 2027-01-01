@@ -116,6 +116,22 @@ The test copy on your computer skips these checks, because its test mail server 
 **Set-up** holds Clivoy's own email, the two Cloudflare Turnstile keys that open online booking, and the check inbox. Each part is tested before it
 is saved, works at once, and is stored encrypted. What you save there wins over `.env`. **Use the .env file again** goes back.
 
+### Google, Outlook and Zoom
+
+Customers can connect their own calendar or Zoom account under **Booking settings**, **Calendar and video**. Each service shows there once you save its
+two keys under **Set-up**, which also shows the redirect URL to enter. Everything else works without them.
+
+| | Where you make the keys | Permissions to add | Before everybody can use it |
+|---|---|---|---|
+| Google | [Google Cloud](https://console.cloud.google.com/auth/clients), a client of the type Web application, with the Google Calendar API switched on | `calendar.events.owned`, `calendar.freebusy` | Google checks the app. Until then at most 100 people can connect, with a warning |
+| Outlook | [Microsoft Entra](https://entra.microsoft.com), a registration for work, school and personal accounts | Microsoft Graph, delegated: `Calendars.ReadWrite`, `offline_access`, `openid`, `email` | Many companies ask for a verified publisher, or for a yes from their own IT administrator |
+| Zoom | [Zoom App Marketplace](https://marketplace.zoom.us/user/build), a General app that is user-managed | `meeting:write:meeting`, `meeting:update:meeting`, `meeting:delete:meeting`, `user:read:user` | Zoom approves the app. Until then only people in your own Zoom account can connect |
+
+- Clivoy reads only when a calendar is busy. It changes only events and meetings that it made itself.
+- A confirmation waits up to 3 minutes for its new video link. If the other side is down, the email leaves without it and the link follows.
+- If a customer's connection ends, Clivoy emails them once. Bookings go on.
+- The keys of customers are stored encrypted with `ENCRYPTION_KEYS`.
+
 ### What the super admin can do for a customer
 
 On the customer's page:
@@ -197,12 +213,12 @@ After a change in the file, run the update command again, or push to GitHub if t
 - After that it starts at 50 a day and grows to 500 while few emails bounce. It grows only if the bounce inbox is connected. Free addresses, such as gmail.com, stop at 100.
 - You can set a fixed number for a customer in the admin panel. It then counts for every address, also before the checks pass. Leave it empty for automatic. These numbers are in `backend/settings/plans.json`.
 - An appointment holds one email for each reminder and each person when it is booked, so reminders go out even after the limit is reached.
-- **Meeting types** are by phone, by video, at the business or at the client. The business pastes its own Google Meet, Zoom or Teams link. Clivoy does not make video calls or connect to outside calendars yet.
+- **Meeting types** are by phone, by video, at the business or at the client. For video, the business pastes its own link, or a connected account makes a new Google Meet, Teams or Zoom link for each meeting. Clivoy does not hold video calls itself.
 - A booking page is at `/book/name` and a meeting type at `/book/name/type`. Older `/b/` links still work. Pages are hidden from search engines. Changing the name stops the links with the old name.
 - Only `/embed/` pages can be shown inside other websites. The button code that customers copy loads `/embed.js` from your address, so keep `PUBLIC_URL` right.
 - Emails to a business about bookings come from Clivoy's own email and do not count in its plan. They never hold what the visitor wrote.
 - Event reminders are queued when they are due. If one cannot go out, for example because no emails are left, it is not tried again and the host sees why.
-- The update that adds meeting types changes the database (`0013`). Going back needs a backup, so make one before you update.
+- The update that adds meeting types changes the database (`0013`), and so does the one that adds Google, Outlook and Zoom (`0014`). Going back needs a backup, so make one before you update.
 - Extra emails cannot be used while a plan has ended. They come back when the plan is renewed.
 - One row in an invoice CSV makes one invoice. Several items on one invoice need the form.
 
@@ -227,6 +243,8 @@ Browser tests need Playwright and a fresh test copy (part 2, with the admin's pa
 ```
 SMTP_HOST=mailpit node e2e/phase1.mjs && SMTP_HOST=mailpit node e2e/phase2.mjs && node e2e/meetings.mjs && node e2e/proposals.mjs && node e2e/tax.mjs && SMTP_HOST=mailpit node e2e/timezones.mjs && SMTP_HOST=mailpit node e2e/admin.mjs && SMTP_HOST=mailpit node e2e/everyone.mjs && SMTP_HOST=mailpit node e2e/bulk.mjs && node e2e/screens.mjs
 ```
+
+`e2e/outside.mjs` plays Google and Zoom itself and never contacts them. Run it after `phase2.mjs`, on an app that was started with `OUTSIDE_TEST_URL=http://localhost:9099`. A live server refuses this setting.
 
 `e2e/mailaccounts.mjs` checks the email account form and a bounced address. It needs the backend’s Python packages and settings in the same shell. Run it after `phase2.mjs`.
 
