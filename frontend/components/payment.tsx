@@ -4,7 +4,7 @@ import { Field } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { price, today } from "@/lib/format";
 
-export const NEW_PAYMENT = { kind: "plan", plan_code: "", interval: "monthly", start: "after", packs: "1", amount: "", paid_on: today(), method: "UPI", reference: "", note: "" };
+export const NEW_PAYMENT = { kind: "plan", plan_code: "", interval: "monthly", start: "after", packs: "1", amount: "", paid_on: today(), method: "Bank transfer", reference: "", note: "" };
 
 /** The usual price for what was chosen, in text. It can be changed before saving. */
 function usual(site: any, p: any): string {
@@ -29,10 +29,10 @@ export function PaymentFields({ value: p, onChange, first, error }: { value: any
       <Field label="Paid for"><select {...priced("interval")}><option value="monthly">1 month</option><option value="yearly">12 months</option></select></Field></div>}
     {p.kind === "plan" && !first && <Field label="Starts" help="Starting now ends the current plan and its unused plan emails."><select {...on("start")}><option value="after">When the current plan ends</option><option value="now">Now</option></select></Field>}
     {p.kind === "extra" && <Field label={`Packs of ${site?.plans.extra.emails ?? 500} emails`}><input {...priced("packs")} inputMode="numeric" /></Field>}
-    <div className="two"><Field label="Amount received (₹)" error={wrong("amount")}><input {...on("amount")} inputMode="decimal" /></Field>
+    <div className="two"><Field label="Amount received ($)" error={wrong("amount")}><input {...on("amount")} inputMode="decimal" /></Field>
       <Field label="Date received" error={wrong("paid_on")}><input {...on("paid_on")} type="date" /></Field></div>
-    <div className="two"><Field label="Method" error={wrong("method")}><select {...on("method")}>{["UPI", "Bank transfer", "Cash", "Card", "Cheque", "Other"].map((m) => <option key={m}>{m}</option>)}</select></Field>
-      <Field label="Reference" error={wrong("reference")} help="UPI or bank reference number."><input {...on("reference")} autoComplete="off" /></Field></div>
+    <div className="two"><Field label="Method" error={wrong("method")}><select {...on("method")}>{["Bank transfer", "Card", "PayPal", "UPI", "Cash", "Cheque", "Other"].map((m) => <option key={m}>{m}</option>)}</select></Field>
+      <Field label="Reference" error={wrong("reference")} help="The reference number of the payment."><input {...on("reference")} autoComplete="off" /></Field></div>
     <Field label="Note" optional><input {...on("note")} /></Field>
   </>;
 }

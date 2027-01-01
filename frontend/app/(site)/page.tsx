@@ -8,7 +8,7 @@ import "./home.css";
 const LOG = [["Invoice INV-0042", "maya@cole.example", "Accepted by server", "good"], ["Reminder, Tuesday 11:30 am", "maya@cole.example", "Accepted by server", "good"],
   ["Proposal, garden design", "sam@oldaddress.example", "Bounced, so we stop emailing it", "bad"], ["Invitation, open evening", "lee@example.org", "Unclear, so we ask you first", "warn"]];
 const START = [["Apply", "Tell us about your business. It takes a few minutes."], ["We call you", "We answer your questions and confirm the plan."],
-  ["Pay directly", "By UPI or bank transfer. No card is needed."], ["Connect your email", "Do it yourself, or ask us to set it up."]];
+  ["Pay directly", "We send you the payment details. Nothing renews by itself."], ["Connect your email", "Do it yourself, or ask us to set it up."]];
 
 export default async function Home() {
   const site = await fromApi("/public/site");

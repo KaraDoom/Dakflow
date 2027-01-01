@@ -9,7 +9,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Clivoy | From proposal to paid, from your own email",
   ...(DEMO && { robots: { index: false, follow: false } }),
-  description: "Send proposals, bookings, invoices and invitations from your own email account. Made for small businesses in India.",
+  description: "Send proposals, bookings, invoices and invitations from your own email account. Made for small businesses.",
 };
 
 export default function Layout({ children }: { children: React.ReactNode }) {

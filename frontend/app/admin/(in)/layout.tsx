@@ -1,12 +1,12 @@
 "use client";
-import { Flag, Gauge, History, House, Inbox, IndianRupee, Users } from "lucide-react";
+import { Flag, Gauge, History, House, Inbox, CircleDollarSign, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { NavLink, Shell } from "@/components/shell";
 import { api } from "@/lib/api";
 
 const LINKS: NavLink[] = [{ href: "/admin", text: "Home", icon: House }, { href: "/admin/applications", text: "Applications", icon: Inbox }, { href: "/admin/customers", text: "Customers", icon: Users },
-  { href: "/admin/payments", text: "Payments", icon: IndianRupee }, { href: "/admin/sending", text: "Sending health", icon: Gauge }, { href: "/admin/abuse", text: "Abuse reports", icon: Flag }];
+  { href: "/admin/payments", text: "Payments", icon: CircleDollarSign }, { href: "/admin/sending", text: "Sending health", icon: Gauge }, { href: "/admin/abuse", text: "Abuse reports", icon: Flag }];
 const MORE: NavLink[] = [{ href: "/admin/activity", text: "Activity log", icon: History }];
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {

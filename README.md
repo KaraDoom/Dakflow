@@ -1,6 +1,6 @@
 # Clivoy
 
-Clivoy lets small businesses in India send proposals, invoices, appointments and invitations from their own email accounts.
+Clivoy lets small businesses send proposals, invoices, appointments and invitations from their own email accounts.
 There are three ways to run it. Go in this order.
 
 | | What you see | Needs login | Sends email |
@@ -110,7 +110,7 @@ Make a backup every day and keep it on another machine. `docker compose down -v`
 
 - Read the terms, privacy and refund pages. They are drafts. Ask a lawyer to check them.
 - Send yourself one real invoice through a real email account, and open it in Gmail.
-- Prices and limits are in `backend/settings/plans.json`. After a change, run the update command again.
+- Prices are in US dollars. Prices and limits are in `backend/settings/plans.json`. After a change, run the update command again.
 
 ## Good to know
 

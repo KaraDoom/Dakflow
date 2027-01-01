@@ -52,9 +52,9 @@
 .days li[data-on] { border-color: var(--color-print); box-shadow: inset 0 0 0 1px var(--color-print); }
 .times b { position: absolute; inset: -1px; display: grid; place-items: center; border-radius: 8px; background: var(--color-accent-2); color: var(--color-cotton); font-weight: 600; }
 .paper .remind { margin-top: auto; padding: 16px; border-radius: 8px; background: var(--color-paper-2); }
-.upi { display: flex; align-items: center; gap: 16px; }
-.paper:has(.upi) { gap: 12px; }
-.paper:has(.upi) .stamp { bottom: 318px; font-size: 3.2rem; }
+.online { display: flex; align-items: center; gap: 16px; margin-top: 8px; }
+.online .act { flex: none; padding-inline: 20px; }
+.paper:has(.online) .stamp { bottom: 318px; font-size: 3.2rem; }
 
 /* The film, running */
 .film[data-live] { height: calc(540svh + 100svh); }

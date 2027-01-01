@@ -132,8 +132,8 @@ export function Film() {
           <header><p className="paper__who">Northlight Studio</p><p className="paper__kind">Proposal</p></header>
           <h3>Shop photography for your spring range</h3>
           <p className="paper__soft">One day in your shop, then 14 edited pictures for your website and social pages.</p>
-          <dl><div><dt>Photography, one day</dt><dd>₹15,000</dd></div><div><dt>14 edited pictures</dt><dd>₹3,500</dd></div><div><dt>GST 18%</dt><dd>₹3,330</dd></div></dl>
-          <p className="paper__sum"><span>Total</span><span>₹21,830</span></p>
+          <dl><div><dt>Photography, one day</dt><dd>$600.00</dd></div><div><dt>14 edited pictures</dt><dd>$200.00</dd></div><div><dt>Tax 10%</dt><dd>$80.00</dd></div></dl>
+          <p className="paper__sum"><span>Total</span><span>$880.00</span></p>
           <div className="paper__acts"><span className="act act--on">Accept</span><span className="act">Book a call</span><span className="act">Decline</span></div>
           <p className="stamp" data-film="accepted">Accepted</p>
         </article>
@@ -144,7 +144,7 @@ export function Film() {
         <article className="paper" data-film="booking" aria-label="Sample booking">
           <header><p className="paper__who">Northlight Studio</p><p className="paper__kind">Book a time</p></header>
           <h3>Photography day</h3>
-          <p className="paper__soft">January 2027, India time</p>
+          <p className="paper__soft">January 2027</p>
           <ul className="days">{DAYS.map((d, n) => <li key={d} data-on={n === 1 || undefined}>{d}</li>)}</ul>
           <ul className="times">{TIMES.map((x, n) => <li key={x}>{x}{n === 1 && <b data-film="slot">{x}</b>}</li>)}</ul>
           <p className="remind" data-film="remind"><strong>Booked for Tuesday 12 January, 11:30 am</strong><br />A reminder goes out the day before</p>
@@ -157,9 +157,9 @@ export function Film() {
           <header><p className="paper__who">Northlight Studio</p><p className="paper__kind">Invoice</p></header>
           <h3>INV-0042</h3>
           <p className="paper__soft">Maya Cole, due 26 January 2027</p>
-          <dl><div data-row=""><dt>Photography, one day</dt><dd>₹15,000</dd></div><div data-row=""><dt>14 edited pictures</dt><dd>₹3,500</dd></div><div data-row=""><dt>GST 18%</dt><dd>₹3,330</dd></div></dl>
-          <p className="paper__sum" data-row=""><span>Total</span><span>₹21,830</span></p>
-          <div className="upi" data-row=""><Code /><p><strong>Pay by UPI</strong><br />Your own code, on every invoice</p></div>
+          <dl><div data-row=""><dt>Photography, one day</dt><dd>$600.00</dd></div><div data-row=""><dt>14 edited pictures</dt><dd>$200.00</dd></div><div data-row=""><dt>Tax 10%</dt><dd>$80.00</dd></div></dl>
+          <p className="paper__sum" data-row=""><span>Total</span><span>$880.00</span></p>
+          <div className="online" data-row=""><span className="act act--on">Pay online</span><p>Your own payment link, on every invoice</p></div>
           <p className="stamp" data-film="paid">Paid</p>
         </article>
       </div>
@@ -170,12 +170,4 @@ export function Film() {
       <div className="rail" data-film="rail"><i><b data-film="fill" /></i>{STOPS.map(([name, t]) => <button key={name} type="button" data-stop="" onClick={() => jump(t)}>{name}</button>)}</div>
     </div>
   </section>;
-}
-
-/** Looks like a payment code but holds nothing: it is only a picture. */
-function Code() {
-  const on = (x: number, y: number) => (x * 7 + y * 13 + x * y * 3) % 5 < 2;
-  const eye = (x: number, y: number) => <g key={`${x}${y}`}><path d={`M${x} ${y}h5v5h-5z`} fill="none" stroke="currentColor" /><path d={`M${x + 1.5} ${y + 1.5}h2v2h-2z`} /></g>;
-  const dots = []; for (let y = 0; y < 17; y++) for (let x = 0; x < 17; x++) if (!(x < 7 && y < 7) && !(x > 9 && y < 7) && !(x < 7 && y > 9) && on(x, y)) dots.push(`M${x} ${y}h1v1h-1z`);
-  return <svg viewBox="0 0 17 17" width="84" height="84" fill="currentColor" aria-hidden="true"><path d={dots.join("")} />{eye(0.5, 0.5)}{eye(11.5, 0.5)}{eye(0.5, 11.5)}</svg>;
 }

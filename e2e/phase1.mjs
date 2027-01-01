@@ -35,7 +35,7 @@ await admin.getByRole("link", { name: "Applications" }).click(); await admin.get
 await admin.getByRole("link", { name: "Create customer" }).first().click();
 await admin.waitForFunction((v) => document.querySelector("[name=email]")?.value === v, owner);
 await admin.getByLabel("Plan", { exact: true }).selectOption("starter");
-check(await admin.getByLabel("Amount received").inputValue() === "249.00", "the usual price is filled in");
+check(await admin.getByLabel("Amount received").inputValue() === "5.00", "the usual price is filled in");
 await admin.getByLabel("Reference").fill("UTR123"); await shot(admin, "admin-new-customer");
 await admin.getByRole("button", { name: "Create and email the link" }).click();
 await admin.getByRole("heading", { name: `Meera Foods ${id}` }).waitFor(); await admin.getByText("1,000 left").waitFor(); await shot(admin, "admin-customer");

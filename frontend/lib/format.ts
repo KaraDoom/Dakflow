@@ -9,8 +9,10 @@ export function money(value: string, currency = "INR"): string {
 /** Currencies without their own sign here show their code, such as "AED 120.00". The server has the same list. */
 const SYMBOLS: Record<string, string> = { INR: "₹", USD: "$", EUR: "€", GBP: "£", AUD: "A$", BRL: "R$", CAD: "CA$", HKD: "HK$", MXN: "MX$", NZD: "NZ$", SGD: "S$" };
 export const symbol = (currency: string) => SYMBOLS[currency] ?? `${currency} `;
+/** What customers pay Clivoy in. The same as "currency" in backend/settings/plans.json. Their own invoices can use any currency. */
+export const PLAN_CURRENCY = "USD";
 /** Prices without .00, for plans. */
-export const price = (value: string) => money(value).replace(/\.00$/, "");
+export const price = (value: string) => money(value, PLAN_CURRENCY).replace(/\.00$/, "");
 
 const zone = "Asia/Kolkata";
 export const date = (v?: string | null) => v ? new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: zone }).format(new Date(v.length === 10 ? v + "T12:00:00+05:30" : v)) : "";

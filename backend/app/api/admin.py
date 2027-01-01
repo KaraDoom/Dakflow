@@ -120,7 +120,7 @@ def _record_payment(s, business_id: UUID, d: PaymentIn) -> Payment:
         ledger.add_plan(s, pay, chosen, d.start == "now")
     elif d.kind == "extra":
         ledger.add_extra(s, pay, plans()["extra"]["emails"] * d.packs)
-    activity.record(s, "admin", "Payment recorded", f"{d.kind} Rs {d.amount} {d.method}", business_id)
+    activity.record(s, "admin", "Payment recorded", f"{d.kind} {plans()["currency"]} {d.amount} {d.method}", business_id)
     return pay
 
 
