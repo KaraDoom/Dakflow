@@ -18,7 +18,7 @@ function Page() {
     return <div className="stack">
       {made && <Note kind="ok"><span>{made.name} is connected.{made.calendar ? " Your coming appointments are on their way to it." : ""} For a new {made.video} link in each video meeting, choose it in the meeting type.</span></Note>}
       {problem && <Note kind="error"><span>{PROBLEMS[problem] ?? PROBLEMS.failed}</span></Note>}
-      <p className="muted">Connect your calendar, so that clients cannot book when you are busy. Connect it or Zoom to get a new video link for each meeting.</p>
+      <p className="muted">With your calendar connected, clients cannot book when you are busy. Your calendar or Zoom can also make a new video link for each meeting.</p>
       {shown.length ? shown.map((r) => <One key={r.provider} r={r} reload={from.reload} />) : <Note><span>No calendar can be connected yet, because we have not switched this on. Contact us.</span></Note>}</div>; }}</Load>;
 }
 
