@@ -16,7 +16,7 @@ await file("book.xlsx", "PK\0\0"); await me.getByText("save it as CSV first").wa
 await file("clients.csv", `Name,Email,City\n"Rao, Asha",${to(2)},Pune\nRavi,${to(3).toUpperCase()},Delhi\nNo email,,Goa\n`); await me.getByText("2 addresses added from clients.csv.").waitFor();
 await me.getByLabel("Send from").selectOption({ index: 1 }); await shot(me, "bulk-form"); await press(me, "Send to 3 people");
 await me.getByRole("heading", { name: "We are closed on Monday", level: 1 }).waitFor(); const page = me.url();
-for (const n of [1, 2, 3]) { const m = await mail(to(n), "We are closed on Monday"); check(m.To.length === 1 && !m.Cc?.length && m.Text.includes("back on Tuesday") && m.Text.includes("To stop emails from"), `person ${n} gets an email of their own`); }
+for (const n of [1, 2, 3]) { const m = await mail(to(n), "We are closed on Monday"); check(m.To.length === 1 && !m.Cc?.length && m.Text.includes("back on Tuesday") && m.Text.includes("Stop emails from"), `person ${n} gets an email of their own`); }
 await me.reload(); await me.getByText("Accepted by server").first().waitFor(); await shot(me, "bulk-sent");
 
 // The same email to one more person, and not twice
