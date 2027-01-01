@@ -164,3 +164,5 @@
   .log li { grid-template-columns: minmax(0, 1fr); gap: 4px; } .log__is { text-align: left; }
   .seg label { min-height: 44px; }
 }
+/* Small phones: both buttons stay on one line, clear of the envelope. */
+@media (max-width: 374px) { .say--hero .row { flex-wrap: nowrap; gap: var(--space-sm); } .say--hero .btn { padding-inline: 13px; font-size: 0.875rem; white-space: nowrap; } }
