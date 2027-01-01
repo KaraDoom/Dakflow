@@ -118,6 +118,9 @@ Make a backup every day and keep it on another machine. `docker compose down -v`
 
 Your company name, email, phone and address are in one file: `frontend/company.json`. The contact page, the policies and the footer read them from there.
 
+You can also change them in the admin panel, under **Company details**. That shows on the live site at once, with no update command.
+What you save there wins over the file. To follow the file again, press **Use the file again** there.
+
 | Line | What to write |
 |---|---|
 | `legal_name` | The registered name of the business, or your own name if it is not registered |
@@ -129,7 +132,7 @@ Your company name, email, phone and address are in one file: `frontend/company.j
 | `policies_updated` | The day you last changed a policy, as year-month-day |
 
 An empty line is left out of the pages. These details are public, so never put a password or a private number here.
-After a change, run the update command again, or push to GitHub if the site is on Vercel.
+After a change in the file, run the update command again, or push to GitHub if the site is on Vercel.
 
 ## Good to know
 

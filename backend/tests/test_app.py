@@ -277,3 +277,26 @@ def test_text_in_an_invoice_cannot_become_html_or_headers(tenant, smtp):
     sender.run_account(tenant.account)
     mail = message_from_bytes(smtp.messages[0][1], policy=policy.default)
     assert mail["Bcc"] is None and "<script>" not in mail.get_body(("html",)).get_content()
+
+
+def test_admin_changes_the_company_details(admin, tenant):
+    details = {"legal_name": " New Name ", "email": "Hello@Example.org", "phone": "", "address": "1 Road\nTown",
+               "refund_days": "7", "policies_updated": "2027-02-01"}
+    assert admin.put("/api/admin/company", json=details).status_code == 200
+    saved = {**details, "legal_name": "New Name", "email": "hello@example.org"}
+    assert admin.get("/api/admin/company").json()["details"] == saved
+    visitor = Client()
+    assert visitor.get("/api/public/site").json()["company"] == saved
+    # What is left out follows the file again.
+    admin.put("/api/admin/company", json={"phone": "+91 98765 43210"})
+    assert visitor.get("/api/public/site").json()["company"] == {"phone": "+91 98765 43210"}
+    for wrong in ({"email": "no"}, {"legal_name": " "}, {"phone": "call me"}, {"refund_days": "0"}, {"policies_updated": "soon"}):
+        r = admin.put("/api/admin/company", json=wrong)
+        assert r.status_code == 422 and r.json()["field"] == next(iter(wrong))
+
+
+def test_only_the_admin_changes_the_company_details(tenant):
+    visitor = Client()
+    assert visitor.put("/api/admin/company", json={"legal_name": "Mine"}).status_code == 401
+    assert tenant.http.put("/api/admin/company", json={"legal_name": "Mine"}).status_code == 401
+    assert visitor.get("/api/public/site").json()["company"] == {}

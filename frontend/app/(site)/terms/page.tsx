@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import { Updated, WriteToUs } from "@/components/company";
 import Link from "@/components/link";
-import { company as c, owner } from "@/lib/company";
+import { owner as ownerOf } from "@/lib/company";
+import { currentCompany } from "@/lib/current-company";
 
 export const metadata: Metadata = { title: "Terms of use | Clivoy", description: "The rules for using Clivoy." };
 
-export default function Terms() {
-  return <main className="container pub prose"><h1>Terms of use</h1><Updated />
+export default async function Terms() {
+  const c = await currentCompany(), owner = ownerOf(c);
+  return <main className="container pub prose"><h1>Terms of use</h1><Updated on={c.policies_updated} />
     <p>These terms are between you and {owner ? `${owner}, which runs Clivoy` : "Clivoy"}. By using Clivoy, you agree to them. If you use it for a business, you confirm that you may agree for that business.</p>
     <h2>Accounts</h2><p>We open accounts after we have checked your business and received your payment. Give us correct details and keep them up to date. Each business has one login. Keep your password private, and tell us at once if someone else may know it.</p>
     <h2>Plans and payment</h2><p>Our prices are on the <Link href="/#pricing">home page</Link>. You pay us directly, in advance. Plans do not renew by themselves. Plan emails that you do not use expire at the end of each plan month. Extra emails can be used only while a plan is active. See also <Link href="/refunds">refunds</Link>.</p>
@@ -20,5 +22,5 @@ export default function Terms() {
     <h2>Stopping an account</h2><p>You can stop using Clivoy at any time and ask us to close your account. We may pause sending, remove a page or suspend an account that breaks these rules or harms other people. We will tell you why, unless the law does not let us.</p>
     <h2>Changes</h2><p>If we change these terms, we put the new version here with a new date. If a change matters for your account, we will email you before it starts.</p>
     {c.law && <><h2>Law</h2><p>The law of {c.law} applies to these terms.{c.courts && ` Disputes go to the courts of ${c.courts}.`}</p></>}
-    <h2>Questions</h2><p>For questions about these terms, please <WriteToUs />.</p></main>;
+    <h2>Questions</h2><p>For questions about these terms, please <WriteToUs email={c.email} />.</p></main>;
 }

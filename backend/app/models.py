@@ -637,6 +637,14 @@ class Control(Base):
     __table_args__ = (CheckConstraint("id = 1"),)
 
 
+class CompanyDetails(Base):
+    """The details of the company that runs Clivoy that the admin changed. The rest come from frontend/company.json."""
+    __tablename__ = "company_details"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    details: Mapped[dict]
+    __table_args__ = (CheckConstraint("id = 1"),)
+
+
 class Activity(Base):
     __tablename__ = "activity"
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -658,4 +666,4 @@ TENANT_TABLES = {
     "proposals": "business_id", "proposal_versions": "business_id", "proposal_pages": "business_id",
 }
 # Tables a customer session must never read.
-SYSTEM_TABLES = ["users", "admins", "auth_tokens", "sessions", "applications", "abuse_reports", "activity"]
+SYSTEM_TABLES = ["users", "admins", "auth_tokens", "sessions", "applications", "abuse_reports", "activity", "company_details"]
