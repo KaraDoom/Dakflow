@@ -30,7 +30,7 @@ function CommonFields({ of: { on }, wrong, children }: { of: ReturnType<typeof u
 const Expiry = ({ of: { on }, wrong }: { of: ReturnType<typeof useCommon>; wrong: Wrong }) =>
   <Field label="Expiry date" error={wrong("expires_on")} help="The client can answer until the end of this day."><input {...on("expires_on")} type="date" /></Field>;
 
-/** Write a proposal in DakFlow. `biz` is the answer of /settings. */
+/** Write a proposal in Clivoy. `biz` is the answer of /settings. */
 export function ProposalForm({ id, start, biz }: { id?: string; start?: any; biz: any }) {
   const router = useRouter(), { busy, error, run, clear } = useAction(), [key] = useKey(), common = useCommon(start), items = useItems(biz, start);
   const [more, setMore] = useState({ template: start?.template ?? "simple", client_address: start?.client_address ?? "", intro: start?.intro ?? "", terms: start?.terms ?? "" });

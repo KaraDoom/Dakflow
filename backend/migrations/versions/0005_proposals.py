@@ -97,7 +97,7 @@ def upgrade():
         op.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
         rule = f"business_id = nullif(current_setting('app.business_id', true), '')::uuid OR {SYSTEM}"
         op.execute(f"CREATE POLICY own_rows ON {table} USING ({rule}) WITH CHECK ({rule})")
-        op.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO dakflow_app")
+        op.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO clivoy_app")
 
 
 def downgrade():

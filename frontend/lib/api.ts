@@ -13,7 +13,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
   try {
     response = await fetch(`/api${path}`, {
       method, credentials: "same-origin",
-      headers: { "X-DakFlow": "1", ...(body && !isForm ? { "Content-Type": "application/json" } : {}) },
+      headers: { "X-Clivoy": "1", ...(body && !isForm ? { "Content-Type": "application/json" } : {}) },
       body: isForm ? body : body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {

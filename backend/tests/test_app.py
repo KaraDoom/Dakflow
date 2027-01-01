@@ -90,7 +90,7 @@ def test_from_application_to_paid_invoice(smtp, admin, outbox):
     # Opt out with the link in the email.
     out = re.search(r"/opt-out/(\S+)", mail.get_body(("plain",)).get_content())[1]
     bare = Client()
-    bare.headers.pop("X-DakFlow")
+    bare.headers.pop("X-Clivoy")
     assert bare.post(f"/api/public/opt-out/{out}").status_code == 200
     assert bare.post(f"/api/public/opt-out/{out[:-2]}xx").status_code == 404
     assert "secret" not in admin.get("/api/admin/activity").text
@@ -147,7 +147,7 @@ def test_connection_goes_to_the_checked_address(monkeypatch):
 
 def test_production_refuses_unsafe_settings():
     good = dict(environment="production", database_url="x", encryption_keys="x", link_signing_key="k" * 32,
-                public_url="https://dakflow.example", system_smtp_security="ssl", allow_private_smtp=False)
+                public_url="https://clivoy.example", system_smtp_security="ssl", allow_private_smtp=False)
     Settings(**good)
     for bad in ({"allow_private_smtp": True}, {"public_url": "http://x"}, {"system_smtp_security": "none"}, {"link_signing_key": "short"}):
         with pytest.raises(ValueError):
@@ -194,7 +194,7 @@ def test_login_attempts_are_limited(tenant):
 
 
 def test_requests_from_other_sites_are_refused(tenant):
-    tenant.http.headers.pop("X-DakFlow")
+    tenant.http.headers.pop("X-Clivoy")
     assert tenant.http.post("/api/invoices", json={}).status_code == 403
     assert tenant.http.request("DELETE", f"/api/smtp/{tenant.account}").status_code == 403
 

@@ -29,7 +29,7 @@ function Account({ a, reload }: { a: any; reload: () => void }) {
     {a.imap_status === "failed" && <Note kind="error"><span className="wrap">The bounce inbox could not be opened: {a.imap_detail}</span></Note>}
     {a.status === "ok" && !a.verified && <Unverified a={a} />}
     {a.verified && !a.paused_until && a.limit_reached && <Note><span>Today’s limit is used. New emails go out tomorrow. Appointment reminders still go out on time.</span></Note>}
-    {a.needs_bounce_inbox && <Note><span>Your daily limit cannot grow yet, because DakFlow cannot see which emails bounce.</span><Link className="btn" href={`/app/email-accounts/${a.id}`}>Connect the bounce inbox</Link></Note>}
+    {a.needs_bounce_inbox && <Note><span>Your daily limit cannot grow yet, because Clivoy cannot see which emails bounce.</span><Link className="btn" href={`/app/email-accounts/${a.id}`}>Connect the bounce inbox</Link></Note>}
     <ErrorNote error={error} />
     <div className="row"><Button busy={busy && asked} onClick={() => { setAsked(true); run(async () => { await api("POST", `/smtp/${a.id}/test`); reload(); }).then(() => setAsked(false)); }}>{a.verified || a.status !== "ok" ? "Test now" : "Check again"}</Button>
       <Link className="btn" href={`/app/email-accounts/${a.id}`}>Change</Link>
@@ -39,7 +39,7 @@ function Account({ a, reload }: { a: any; reload: () => void }) {
 }
 
 const PROBLEMS: Record<string, string> = {
-  "no inbox": "DakFlow cannot check this address yet. We are setting up the checks on our side.",
+  "no inbox": "Clivoy cannot check this address yet. We are setting up the checks on our side.",
   "not sent": "Your server did not accept our check email. Press Check again.",
   "not arrived": "Our check email did not arrive. Press Check again.",
   "no result": "The check did not give a result. Press Check again, and contact us if this stays.",

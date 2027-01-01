@@ -8,8 +8,8 @@ from cryptography.fernet import Fernet
 
 # With `pytest -n 4`, each worker gets its own database.
 WORKER = os.environ.get("PYTEST_XDIST_WORKER", "gw0")
-OWNER = os.environ.get("TEST_OWNER_DATABASE_URL", "postgresql+psycopg://dakflow_owner:dev@localhost:5432/dakflow_test")
-APP = os.environ.get("TEST_DATABASE_URL", "postgresql+psycopg://dakflow_app:dev@localhost:5432/dakflow_test")
+OWNER = os.environ.get("TEST_OWNER_DATABASE_URL", "postgresql+psycopg://clivoy_owner:dev@localhost:5432/clivoy_test")
+APP = os.environ.get("TEST_DATABASE_URL", "postgresql+psycopg://clivoy_app:dev@localhost:5432/clivoy_test")
 REDIS = os.environ.get("TEST_REDIS_URL", "redis://localhost:6379")
 assert OWNER.endswith("_test") and APP.endswith("_test"), "tests erase the database, so its name must end in _test"
 OWNER, APP = f"{OWNER}_{WORKER}", f"{APP}_{WORKER}"
@@ -132,7 +132,7 @@ class Client(TestClient):
     """Sends the header our own web app sends."""
 
     def __init__(self):
-        super().__init__(app, headers={"X-DakFlow": "1"})
+        super().__init__(app, headers={"X-Clivoy": "1"})
 
 
 class Tenant:

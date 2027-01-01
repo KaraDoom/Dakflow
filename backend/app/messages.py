@@ -56,8 +56,8 @@ def calendar_file(a: Appointment, account: SmtpAccount, business: str, cancel: b
     title = _ics_text(f"{a.service_name} with {business}")
     organizer = _line(account.from_name).replace('"', "")
     lines = [
-        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//DakFlow//EN", "CALSCALE:GREGORIAN",
-        f"METHOD:{'CANCEL' if cancel else 'REQUEST'}", "BEGIN:VEVENT", f"UID:{a.id}@dakflow",
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Clivoy//EN", "CALSCALE:GREGORIAN",
+        f"METHOD:{'CANCEL' if cancel else 'REQUEST'}", "BEGIN:VEVENT", f"UID:{a.id}@clivoy",
         f"DTSTAMP:{stamp(now())}", f"DTSTART:{stamp(a.starts_at)}", f"DTEND:{stamp(a.ends_at)}",
         f"SEQUENCE:{a.sequence}", f"SUMMARY:{title}", f"STATUS:{'CANCELLED' if cancel else 'CONFIRMED'}",
         f'ORGANIZER;CN="{organizer}":mailto:{account.from_email}',
@@ -76,7 +76,7 @@ def _message(account: SmtpAccount, send: Send, business: str, subject: str, temp
     m["To"] = send.to_email
     m["Date"] = format_datetime(now().astimezone(INDIA))
     m["Message-ID"] = send.message_id
-    m["X-DakFlow-ID"] = str(send.id)
+    m["X-Clivoy-ID"] = str(send.id)
     m["List-Unsubscribe"] = f"<{settings().public_url}/api/public/opt-out/{token}>"
     m["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
     m.set_content(templates.get_template(f"{template}.txt").render(**values))

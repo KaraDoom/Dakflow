@@ -1,7 +1,7 @@
 """Connections to servers that customers type in.
 
 The name is looked up once, every address is checked, and the connection goes to that exact
-address. A later DNS change therefore cannot redirect DakFlow to an internal machine.
+address. A later DNS change therefore cannot redirect Clivoy to an internal machine.
 """
 import imaplib
 import ipaddress

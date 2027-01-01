@@ -1,4 +1,4 @@
-"""Proposals: made in DakFlow or uploaded as a PDF, sent with a private link, and answered online.
+"""Proposals: made in Clivoy or uploaded as a PDF, sent with a private link, and answered online.
 
 A version is frozen when it is sent. A change makes the next version, and sending that one closes the old link.
 An accepted proposal makes one draft invoice; the database refuses a second one.
@@ -167,7 +167,7 @@ def update(s, biz: Business, p: Proposal, data: Common) -> None:
 
 def replace_file(s, p: Proposal, file: tuple[bytes, list[dict]]) -> None:
     if p.source != "pdf":
-        raise Problem("This proposal was made in DakFlow, so it has no file to replace.", 409)
+        raise Problem("This proposal was made in Clivoy, so it has no file to replace.", 409)
     _set_file(s, draft_of(s, p), *file)
 
 

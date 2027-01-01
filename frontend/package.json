@@ -1,5 +1,5 @@
 {
-  "name": "dakflow-web",
+  "name": "clivoy-web",
   "private": true,
   "scripts": {
     "dev": "next dev",

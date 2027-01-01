@@ -10,7 +10,7 @@ export default function AdminLogin() {
   const [step, setStep] = useState<"password" | "setup" | "code">("password");
   const [email, setEmail] = useState(""), [password, setPassword] = useState(""), [code, setCode] = useState(""), [setup, setSetup] = useState<any>(null);
   const begin = async () => setSetup(await api("POST", "/admin/auth/two-step/setup"));
-  useEffect(() => { document.title = "Admin sign in | DakFlow";
+  useEffect(() => { document.title = "Admin sign in | Clivoy";
     api("GET", "/admin/auth/me").then((m) => { if (m.two_step_done) router.replace("/admin"); }, () => {}); }, [router]);
   const login = (e: React.FormEvent) => { e.preventDefault(); run(async () => {
     const r = await api("POST", "/admin/auth/login", { email, password });
@@ -28,7 +28,7 @@ export default function AdminLogin() {
       : <form className="stack" onSubmit={verify} noValidate>
         {setup && step === "setup" ? <><p>Scan this with an authenticator app on your phone, such as Google Authenticator. Then type the 6-digit code it shows.</p>
           <img src={setup.qr} width="220" height="220" alt="QR code for your authenticator app" /><p className="small muted wrap">Cannot scan? Type this key into the app: <span className="fig">{setup.secret}</span></p></>
-          : <p>Open your authenticator app and type the 6-digit code for DakFlow.</p>}
+          : <p>Open your authenticator app and type the 6-digit code for Clivoy.</p>}
         <Field label="Code"><input name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} /></Field>
         <ErrorNote error={error} /><Button main type="submit" busy={busy}>Sign in</Button>
         <p className="small"><button type="button" className="link" onClick={() => { clear(); setStep("password"); }}>Start again</button></p></form>}

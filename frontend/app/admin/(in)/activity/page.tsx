@@ -4,7 +4,7 @@ import { Empty, Head, Load, Pager, Table, useQuery } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 
-const WHO: Record<string, string> = { admin: "You", customer: "Customer", system: "DakFlow", visitor: "Visitor" };
+const WHO: Record<string, string> = { admin: "You", customer: "Customer", system: "Clivoy", visitor: "Visitor" };
 
 export default function Activity() {
   const q = useQuery(), from = useApi(`/admin/activity?p=${q.page}`);

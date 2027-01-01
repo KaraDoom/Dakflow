@@ -18,7 +18,7 @@ export function EmailResult({ send: x, onChange }: { send: any; onChange: () => 
     {x.not_before && <p className="small muted">{x.attempts ? "Next try after" : "Goes out on"} {dateTime(x.not_before)}.</p>}
     {x.kind === "reminder" && x.status === "queued" && <div><Confirm danger busy={busy} label="Cancel reminder" question="The client will not be reminded." yes="Cancel it" onYes={() => run(async () => { await api("POST", `/emails/${x.id}/cancel`); onChange(); })} /></div>}
     {x.status === "unknown" && <>
-      <p className="small">We cannot tell if this email went out. Look in your email account’s sent folder, or ask the client. DakFlow will not send it again by itself.</p>
+      <p className="small">We cannot tell if this email went out. Look in your email account’s sent folder, or ask the client. Clivoy will not send it again by itself.</p>
       <div className="row"><Button busy={busy} onClick={() => settle(true)}>It was sent</Button><Button busy={busy} onClick={() => settle(false)}>It was not sent</Button></div>
     </>}
     <ErrorNote error={error} />

@@ -13,5 +13,5 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const router = useRouter();
   useEffect(() => { api("GET", "/admin/auth/me").then((m) => { if (!m.two_step_done) router.replace("/admin/login"); }, () => router.replace("/admin/login")); }, [router]);
   const out = async () => { await api("POST", "/auth/logout?admin=true").catch(() => {}); router.replace("/admin/login"); };
-  return <Shell links={LINKS} more={MORE} home="/admin" name="DakFlow admin" onOut={out}>{children}</Shell>;
+  return <Shell links={LINKS} more={MORE} home="/admin" name="Clivoy admin" onOut={out}>{children}</Shell>;
 }

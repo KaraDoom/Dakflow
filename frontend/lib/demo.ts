@@ -162,7 +162,7 @@ const customers: Row[] = [["c1", "Example Studio", "Growth", "active", 10], ["c2
 const applications: Row[] = [
   { id: "n1", business_name: "Sunrise Yoga", contact_name: "Ritu", email: "ritu@example.org", phone: "+91 90000 00021", city: "Nashik", website: "", about: "Yoga classes. We want to send class bookings and monthly invoices.", email_provider: "Gmail", plan_code: "starter", gst_registered: false, status: "new", notes: "", business_id: null, created_at: at(-1, "09:40") },
   { id: "n2", business_name: "Kite Tutors", contact_name: "Arjun", email: "arjun@example.org", phone: "+91 90000 00022", city: "Pune", website: "", about: "Home tuition for school students.", email_provider: "Zoho", plan_code: "", gst_registered: true, status: "contacted", notes: "Registered for GST. Wants CGST and SGST on invoices.", business_id: null, created_at: at(-4, "16:15") }];
-const reports: Row[] = [{ id: "r1", page_url: "https://dakflow.example/v/sample", reason: "spam", details: "I do not know this business.", reporter_email: "", status: "open", at: at(-1, "20:05"), business_id: "c3", business: "Lotus Events", page_kind: "invitation", taken_down: false, take_down_url: "/admin/pages/invitation/r1/take-down" }];
+const reports: Row[] = [{ id: "r1", page_url: "https://clivoy.example/v/sample", reason: "spam", details: "I do not know this business.", reporter_email: "", status: "open", at: at(-1, "20:05"), business_id: "c3", business: "Lotus Events", page_kind: "invitation", taken_down: false, take_down_url: "/admin/pages/invitation/r1/take-down" }];
 
 const past = (r: Row) => r.starts_at <= new Date().toISOString();
 const totals = (e: Row) => { const n = (a: string) => e.guests.filter((g: Row) => g.answer === a); return { yes: n("yes").length, maybe: n("maybe").length, no: n("no").length, coming: n("yes").reduce((a: number, g: Row) => a + g.guests, 0) }; };
@@ -396,7 +396,7 @@ const POST: [RegExp, (m: string[], b: any) => any][] = [
 ];
 
 // --- Saved in this browser, so changes survive a reload and show in other tabs.
-const KEY = "dakflow-sample-3"; // a new name when the form of the data changes
+const KEY = "clivoy-sample-3"; // a new name when the form of the data changes
 const lists = { offers, smtp, invoices, appointments, invitations, payments, customers, applications, reports } as Record<string, Row[]>;
 const starting = JSON.stringify({ biz, calendar, stopAll, last, lists });
 function restore() {

@@ -142,7 +142,7 @@ def abuse(data: AbuseIn, request: Request):
     rate_limit("abuse", client_ip(request), 10, 3600)
     url = str(data.page_url)
     if not url.startswith(settings().public_url + "/"):
-        raise Problem("Paste the full address of a DakFlow page.", field="page_url")
+        raise Problem("Paste the full address of a Clivoy page.", field="page_url")
     with system_session() as s:
         kind, target = find_page(s, url)
         business_id = target.business_id if target else None

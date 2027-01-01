@@ -13,7 +13,7 @@ function Report() {
   const on = (k: keyof typeof f) => ({ name: k, value: f[k], onChange: (e: any) => setF({ ...f, [k]: e.target.value }) });
   const wrong = (k: string) => error?.field === k ? error.message : undefined;
   if (done) return <main className="container pub stack"><Head title="Thank you" /><p>We will look at this page and take it down if it breaks our rules.</p></main>;
-  return <main className="container pub stack"><Head title="Report a page" sub="Tell us about a DakFlow page that looks wrong or harmful." />
+  return <main className="container pub stack"><Head title="Report a page" sub="Tell us about a Clivoy page that looks wrong or harmful." />
     <form className="form" noValidate onSubmit={(e) => { e.preventDefault(); run(async () => { await api("POST", "/public/abuse", { ...f, reporter_email: f.reporter_email || null }); setDone(true); }); }}>
       <Field label="Address of the page" error={wrong("page_url")}><input {...on("page_url")} type="url" autoComplete="off" /></Field>
       <Field label="What is wrong?"><select {...on("reason")}><option value="">Choose a reason</option>{Object.entries(REASONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>

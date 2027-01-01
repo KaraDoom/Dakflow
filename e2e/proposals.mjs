@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { BASE, PASSWORD, check, mail, shot, start } from "./lib.mjs";
 
-const { owner } = JSON.parse(readFileSync("/tmp/dakflow-e2e.json", "utf8")), { browser, open, problems } = await start();
+const { owner } = JSON.parse(readFileSync("/tmp/clivoy-e2e.json", "utf8")), { browser, open, problems } = await start();
 const id = Date.now().toString(36), client = `offer-${id}@example.org`, phoneSize = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 const me = await open(), phone = await open(phoneSize);
 const press = (p, name) => p.getByRole("button", { name, exact: true }).click(), field = (p, name) => p.getByLabel(name, { exact: true }), heading = (p, name) => p.getByRole("heading", { name }).waitFor();

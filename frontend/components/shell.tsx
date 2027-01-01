@@ -24,7 +24,7 @@ export function Shell({ links, more = [], home, name, onOut, children }: { links
     const next = !small;
     setSmall(next);
     if (next) document.documentElement.dataset.nav = "closed"; else delete document.documentElement.dataset.nav;
-    try { localStorage.setItem("dakflow-nav", next ? "closed" : "open"); } catch { /* private window: lasts until a reload */ }
+    try { localStorage.setItem("clivoy-nav", next ? "closed" : "open"); } catch { /* private window: lasts until a reload */ }
   };
   const here = (l: NavLink) => l.href === home ? path === home : [l.href, ...(l.also ?? [])].some((h) => path === h || path.startsWith(`${h}/`));
   const item = (l: NavLink) => <li key={l.href}><Link href={l.href} title={small ? l.text : undefined} aria-current={here(l) ? "page" : undefined} onClick={() => setOpen(false)}><l.icon /><span>{l.text}</span></Link></li>;

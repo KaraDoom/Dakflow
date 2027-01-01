@@ -212,7 +212,7 @@ def _picture(s, v: ProposalVersion, n: int) -> Response:
 
 @router.get("/proposals/{id}/pdf")
 def pdf(id: UUID, s: TenantDb, business_id: BusinessId, version: int = 0):
-    """The exact file that was sent. For a draft made in DakFlow, a preview made now."""
+    """The exact file that was sent. For a draft made in Clivoy, a preview made now."""
     v = _pick(s, id, version)
     source = s.get_one(Proposal, id).source
     data = v.pdf if v.status != "draft" or source == "pdf" else render.proposal_pdf(
@@ -302,7 +302,7 @@ def answer(token: str, data: AnswerIn, request: Request):
 def _notice(v: ProposalVersion, biz: Business, accept: bool, number: str, check_tax: bool) -> tuple[str, str, str]:
     """Tells the business. It has only words that the business wrote itself, never what the visitor typed."""
     if not accept:
-        more = "If the client gave a reason, you can read it in DakFlow."
+        more = "If the client gave a reason, you can read it in Clivoy."
     elif number:
         more = f"Invoice {number} is ready as a draft. " + ("Check the tax before you send it." if check_tax else "Check it before you send it.")
     else:

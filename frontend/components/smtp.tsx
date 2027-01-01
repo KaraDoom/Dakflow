@@ -29,7 +29,7 @@ export function SmtpForm({ start }: { start?: any }) {
     <div className="two"><Field label="From name" error={wrong("from_name")}><input {...on("from_name")} /></Field>
       <Field label="From email" error={wrong("from_email")}><input {...on("from_email")} type="email" autoComplete="off" /></Field></div>
     <h2>Outgoing server (SMTP)</h2>
-    {me.data?.test_mail && <Note><span>This is a test copy of DakFlow. Its test mail server catches every email, so nothing reaches real people.</span>
+    {me.data?.test_mail && <Note><span>This is a test copy of Clivoy. Its test mail server catches every email, so nothing reaches real people.</span>
       <Button onClick={() => setF({ ...f, host: "mailpit", port: "1025", security: "none", username: "", password: "" })}>Use the test mail server</Button></Note>}
     <Field label="Server" help="Your email provider lists this in its help pages." error={wrong("host")}><input {...on("host")} autoCapitalize="none" autoComplete="off" placeholder="smtp.example.com" /></Field>
     <div className="two">
@@ -38,9 +38,9 @@ export function SmtpForm({ start }: { start?: any }) {
       <Field label="Port" error={wrong("port")}><input {...on("port")} inputMode="numeric" /></Field></div>
     <Field label="Username" error={wrong("username")}><input {...on("username")} autoCapitalize="none" autoComplete="off" /></Field>
     <Field label="Password" error={wrong("password")} help={`${kept} Gmail needs an app password, not your normal one.`}><input {...on("password")} type="password" autoComplete="new-password" /></Field>
-    <Field label="Most emails per day" error={wrong("daily_limit")} help="Your provider’s own daily limit, or a little less. New addresses start lower, and DakFlow raises the number over time."><input {...on("daily_limit")} inputMode="numeric" /></Field>
+    <Field label="Most emails per day" error={wrong("daily_limit")} help="Your provider’s own daily limit, or a little less. New addresses start lower, and Clivoy raises the number over time."><input {...on("daily_limit")} inputMode="numeric" /></Field>
     <h2>Bounce inbox</h2>
-    <p className="help">Some emails are returned hours later. If you connect the inbox, DakFlow can see those messages and stop emailing bad addresses. Your daily limit only grows when this is connected. It opens only messages that look like bounces, and never changes or deletes anything.</p>
+    <p className="help">Some emails are returned hours later. If you connect the inbox, Clivoy can see those messages and stop emailing bad addresses. Your daily limit only grows when this is connected. It opens only messages that look like bounces, and never changes or deletes anything.</p>
     <label className="check"><input type="checkbox" checked={inbox} onChange={(e) => { setInbox(e.target.checked); if (e.target.checked && !f.imap_username) setF({ ...f, imap_username: f.username }); }} /><span>Connect the inbox (recommended)</span></label>
     {inbox && <><div className="two"><Field label="Inbox server (IMAP)" error={wrong("imap_host")}><input {...on("imap_host")} autoCapitalize="none" autoComplete="off" placeholder="imap.example.com" /></Field>
       <Field label="Port" error={wrong("imap_port")}><input {...on("imap_port")} inputMode="numeric" /></Field></div>

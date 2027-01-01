@@ -48,9 +48,9 @@ def send_password_link(s, person: User | Admin, *, first: bool) -> bool:
     s.commit()
     link = f"{settings().public_url}/set-password#{token}"
     if first:
-        subject, intro, valid = "Set your DakFlow password", "Your DakFlow account is ready. Choose your password here:", "48 hours"
+        subject, intro, valid = "Set your Clivoy password", "Your Clivoy account is ready. Choose your password here:", "48 hours"
     else:
-        subject, intro, valid = "Reset your DakFlow password", "Choose a new password here:", "1 hour"
+        subject, intro, valid = "Reset your Clivoy password", "Choose a new password here:", "1 hour"
     return start_task(system_email, person.email, subject,
                       f"Hello,\n\n{intro}\n{link}\n\nThe link works once and expires in {valid}. "
                       "If you did not expect this, ignore this email.\n")
@@ -156,7 +156,7 @@ def two_step_setup(row: AdminLogin):
         secret = pyotp.random_base32()
         admin.totp_secret_enc = encrypt(secret)
         s.commit()
-        uri = pyotp.TOTP(secret).provisioning_uri(admin.email, issuer_name="DakFlow")
+        uri = pyotp.TOTP(secret).provisioning_uri(admin.email, issuer_name="Clivoy")
         return {"secret": secret, "qr": segno.make(uri).svg_data_uri(scale=5, border=2)}
 
 

@@ -13,7 +13,7 @@ export function fileUrl(path: string): string {
   const saved = typeof localStorage === "undefined" ? null : localStorage.getItem(pictureKey(path));
   return saved ?? "/demo/invitation.jpg";
 }
-export const pictureKey = (path: string) => `dakflow-picture:${path.match(/invitations\/([^/]+)/)?.[1] ?? "logo"}`;
+export const pictureKey = (path: string) => `clivoy-picture:${path.match(/invitations\/([^/]+)/)?.[1] ?? "logo"}`;
 
 /** The guest list as a file, for the sample version only. */
 export function guestFile(id: string, rows: { name: string; contact: string; answer: string; guests: number }[]): string {

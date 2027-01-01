@@ -9,7 +9,7 @@ export const TEMPLATES = [["simple", "Simple"], ["letter", "Letter"], ["bold", "
 /** "Accepted" for an email means something else, so an accepted proposal has its own word in the list. */
 export const ProposalStatus = ({ of }: { of: string }) => <Status of={of === "accepted" ? "agreed" : of} />;
 
-/** A proposal made in DakFlow: the same in the editor, on the client's page and in the PDF. */
+/** A proposal made in Clivoy: the same in the editor, on the client's page and in the PDF. */
 export function ProposalSheet({ p, main }: { p: ProposalData; main?: boolean }) {
   const t = p.tax, Title = main ? "h1" : "p", ids = (id?: string) => id ? `${t!.id_label}: ${id}` : "";
   const contact = <p className="sheet__addr">{[p.business.address, p.business.phone, p.business.email, t && ids(t.seller_id)].filter(Boolean).join("\n")}</p>;

@@ -65,7 +65,7 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 }
 
 export function Head({ title, sub, back, children }: { title: string; sub?: ReactNode; back?: [string, string]; children?: ReactNode }) {
-  useEffect(() => { document.title = `${title} | DakFlow`; }, [title]);
+  useEffect(() => { document.title = `${title} | Clivoy`; }, [title]);
   return <div className="stack stack--tight">
     {back && <p className="small"><Link href={back[0]}>{back[1]}</Link></p>}
     <div className="head"><div className="stack stack--tight"><h1>{title}</h1>{sub && <p>{sub}</p>}</div>{children && <div className="row">{children}</div>}</div>
