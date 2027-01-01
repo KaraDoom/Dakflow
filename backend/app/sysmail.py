@@ -4,12 +4,13 @@ import ssl
 from email.message import EmailMessage
 
 from .config import Settings
+from .providers import refused
 
 
-def explain(e: Exception) -> str:
+def explain(e: Exception, host: str) -> str:
     """Why an email could not be sent, for the admin."""
     if isinstance(e, smtplib.SMTPAuthenticationError):
-        return f"The server refused the username or password. Gmail and some others need an app password. Server said: {_text(e.smtp_error)}"
+        return refused(host, e.smtp_error)
     if isinstance(e, smtplib.SMTPRecipientsRefused):
         return f"The server refused the address. Server said: {'; '.join(_text(raw) for _, raw in e.recipients.values())}"
     if isinstance(e, smtplib.SMTPResponseException):

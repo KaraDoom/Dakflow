@@ -30,6 +30,13 @@ export function Field({ label, help, error, optional, children }: { label: strin
   </div>;
 }
 
+/** A password that can be read while it is typed. A saved one never comes back from the server. Goes inside Field. */
+export function Password(props: React.InputHTMLAttributes<HTMLInputElement>) {
+  const [shown, show] = useState(false);
+  return <div className="password"><input autoComplete="new-password" {...props} type={shown ? "text" : "password"} autoCapitalize="none" spellCheck={false} />
+    <Button onClick={() => show(!shown)}>{shown ? "Hide" : "Show"}</Button></div>;
+}
+
 export function Note({ kind, children }: { kind?: "error" | "warn" | "ok"; children: ReactNode }) {
   return <div className={`note${kind ? ` note--${kind}` : ""}`} role={kind === "error" ? "alert" : "status"}>{children}</div>;
 }

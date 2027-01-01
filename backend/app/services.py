@@ -15,6 +15,7 @@ from .db import system_session
 from .errors import Problem
 from .models import ServiceSettings
 from .net import IMAP_PORTS, SMTP_PORTS, PinnedIMAP
+from .providers import inbox_problem
 from .security import decrypt, encrypt
 from .timeutil import now
 
@@ -69,7 +70,7 @@ def _try(group: str, c: Settings) -> None:
             sysmail.deliver(c.admin_notify_email, "Clivoy can send email",
                             "This is a test from your Clivoy admin panel. You do not need to do anything.\n", c)
         except (OSError, smtplib.SMTPException) as e:
-            raise Problem(f"Not saved, because the test email could not be sent. {sysmail.explain(e)}")
+            raise Problem(f"Not saved, because the test email could not be sent. {sysmail.explain(e, c.system_smtp_host)}")
     elif group == "booking":
         try:
             errors = captcha.ask(c.turnstile_secret_key, "a-test-from-the-admin-panel", "").get("error-codes", [])
@@ -87,7 +88,7 @@ def _try(group: str, c: Settings) -> None:
             finally:
                 box.logout()
         except (OSError, imaplib.IMAP4.error) as e:
-            raise Problem(f"Not saved, because the inbox could not be opened. Gmail needs an app password. Server said: {str(e)[:300]}")
+            raise Problem(f"Not saved, because the inbox could not be opened. {inbox_problem(c.check_inbox_imap_host, e)}")
 
 
 def save(s, group: str, values: dict) -> None:
@@ -123,7 +124,7 @@ def send_own(to: str, subject: str, body: str) -> None:
     except smtplib.SMTPRecipientsRefused:
         raise  # a problem with that one address, not with the set-up
     except (OSError, smtplib.SMTPException) as e:
-        _note(sysmail.explain(e))
+        _note(sysmail.explain(e, live().system_smtp_host))
         raise
     _note("")
 

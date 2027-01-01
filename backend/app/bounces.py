@@ -4,6 +4,7 @@ Headers are read first; the body is fetched only when a message looks like a bou
 The mailbox is opened read-only, so nothing is marked as read, moved or deleted.
 """
 import email
+import html
 import imaplib
 import logging
 import re
@@ -18,6 +19,7 @@ from .db import system_session
 from .errors import Problem
 from .models import Send, SmtpAccount
 from .net import PinnedIMAP
+from .providers import inbox_problem
 from .security import decrypt
 from .sender import check_bounce_rate, finish, suppress
 from .timeutil import now
@@ -28,11 +30,43 @@ LOOKS_LIKE_BOUNCE = re.compile(
     r"report-type=\"?delivery-status|mailer-daemon|postmaster|x-failed-recipients", re.I)
 
 
+# These say that the address itself does not work. Every other code can be about the sender, the text or a passing
+# problem, so the address is not blocked for it.
+DEAD = ("5.1.1", "5.1.2", "5.1.3", "5.1.6", "5.1.10", "5.2.1")
+# Codes that say nothing. Then the words decide.
+VAGUE = ("", "5.0.0", "5.1.0", "5.3.0", "5.5.0")
+NO_SUCH = re.compile(r"\b5\.1\.(1|2|3|10)\b|no such (user|mailbox|recipient|address)|(unknown|invalid) (user|mailbox|recipient)|"
+                     r"(user|mailbox|recipient|address|account)\b[^.\n]{0,60}(unknown|not found|does ?n.t exist|does not exist|not exist)", re.I)
+NOT_THE_ADDRESS = re.compile(r"spam|policy|reputation|block|spf|dkim|dmarc|sender|authenticat|5\.7\.", re.I)
+SAYS_WHY = re.compile(r"\b[45]\d\d[ -]|\b[45]\.\d\.\d|reject|refus|block|spam|denied|policy|not found|not exist|unknown|reason|because", re.I)
+
+
 @dataclass
 class Bounce:
     send_id: UUID
     kind: str  # hard | soft
     detail: str
+
+
+def _words(m) -> str:
+    """The reason from the part that is written for people. The returned email itself is never used."""
+    for part in m.iter_parts() if m.is_multipart() else []:
+        if part.get_content_type().startswith("message/"):
+            break
+        body = part.get_body(("plain", "html"))
+        if body is None:
+            continue
+        text = body.get_content()
+        if body.get_content_subtype() == "html":
+            text = html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(style|script).*?</\1>", " ", text)))
+        lines = [" ".join(x.split()) for x in text.splitlines() if x.strip()]
+        first = next((n for n, x in enumerate(lines) if SAYS_WHY.search(x)), 0)
+        return " ".join(lines[first:first + 4])[:500]
+    return ""
+
+
+def _dead(status: str, text: str) -> bool:
+    return status in DEAD or status in VAGUE and bool(NO_SUCH.search(text)) and not NOT_THE_ADDRESS.search(text)
 
 
 def parse(raw: bytes) -> Bounce | None:
@@ -58,9 +92,9 @@ def parse(raw: bytes) -> Bounce | None:
         send_id = UUID(original.strip())
     except ValueError:
         return None
-    # 5.2.2 is a full mailbox and 5.7.x is a policy or spam block: the address itself may be fine.
-    hard = status.startswith("5.") and not status.startswith(("5.2.2", "5.7."))
-    return Bounce(send_id, "hard" if hard else "soft", f"{status} {detail}".strip()[:1000])
+    if not re.search(r"[a-z]{2,}\W+[a-z]{2,}", detail.partition(";")[2], re.I):  # a bare code explains nothing
+        detail = f"{detail} {_words(m)}".strip()
+    return Bounce(send_id, "hard" if _dead(status, detail) else "soft", f"{status} {detail}".strip()[:1000])
 
 
 def apply(business_id: UUID, bounce: Bounce) -> bool:
@@ -132,7 +166,7 @@ def poll_account(account_id: UUID) -> None:
         for bounce in found:
             apply(account.business_id, bounce)
     except (OSError, imaplib.IMAP4.error, Problem) as e:
-        problem = str(e)[:300]
+        problem = inbox_problem(account.imap_host, e)
     with system_session() as s:
         row = s.get_one(SmtpAccount, account_id)
         if problem:

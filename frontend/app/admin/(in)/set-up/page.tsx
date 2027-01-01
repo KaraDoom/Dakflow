@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Button, Confirm, ErrorNote, Field, Head, Load, Note, Status } from "@/components/ui";
+import { Button, Confirm, ErrorNote, Field, Head, Load, Note, Status, Password } from "@/components/ui";
 import { ApiError, api, useAction, useApi } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 
@@ -63,5 +63,5 @@ function Part({ d, group, title, about, test, done, reload, children }: { d: any
 }
 
 function Secret({ label, name, on, wrong, saved }: { label: string; name: string; on: Inputs; wrong: Wrong; saved: boolean }) {
-  return <Field label={label} error={wrong(name)} help={saved ? "Leave empty to keep the saved one. It is never shown." : "Stored encrypted and never shown again."}><input {...on(name)} type="password" autoComplete="new-password" /></Field>;
+  return <Field label={label} error={wrong(name)} help={saved ? "Leave empty to keep the saved one. It is never shown." : "Stored encrypted and never shown again."}><Password {...on(name)} autoComplete="new-password" /></Field>;
 }

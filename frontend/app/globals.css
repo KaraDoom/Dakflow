@@ -35,6 +35,9 @@
 .input:focus-visible { outline-color: var(--color-focus); }
 .input:disabled { opacity: 0.55; cursor: not-allowed; }
 .input[aria-invalid="true"] { border-color: var(--color-error); }
+.password { display: flex; gap: var(--space-xs); }
+.password .input { flex: 1; min-width: 0; }
+.password .btn { flex: none; }
 textarea.input { min-height: 88px; resize: vertical; line-height: 1.5; }
 .help { font-size: var(--text-sm); color: var(--color-muted); max-width: 60ch; }
 .help--error { color: var(--color-error); }

@@ -251,7 +251,7 @@ def _smtp_row(s, a: SmtpAccount) -> dict:
             "imap_port", "imap_username", "imap_status", "imap_detail")
     return {k: getattr(a, k) for k in keys} | {
         k: first if getattr(a, k) == "unchecked" else getattr(a, k) for k in domaincheck.CHECKS} | {
-        "verified": pace.verified(a), "free_address": providers.is_free(a.from_email),
+        "verified": pace.verified(a), "provider": providers.choice_for(a.host)["id"], "free_address": providers.is_free(a.from_email),
         "fixed_limit": biz.daily_limit is not None, "today_left": sender.today_left(s, biz, a), "hold": sender.holding(s, biz, a),
         "today_limit": limit, "limit_reached": sent + kept >= limit, "reminders_today": kept,
         # The limit cannot grow while nobody can see the bounces.
@@ -264,6 +264,11 @@ def _smtp_row(s, a: SmtpAccount) -> dict:
 
 def _account(s, id: UUID) -> SmtpAccount:
     return find(s, SmtpAccount, id, deleted_at=None)
+
+
+@router.get("/smtp/providers")
+def smtp_providers(_: BusinessId):
+    return providers.CHOICES
 
 
 @router.get("/smtp")
@@ -364,8 +369,7 @@ def smtp_test(id: UUID, s: TenantDb, business_id: BusinessId):
             a.paused_until, a.pause_reason = None, ""
     except smtplib.SMTPAuthenticationError as e:
         a.status = "failed"
-        a.status_detail = ("The server refused the username or password. Gmail and some others need an app password. "
-                           f"Server said: {sender._text(e.smtp_error)}")
+        a.status_detail = providers.refused(a.host, e.smtp_error)
     except Problem as e:
         a.status, a.status_detail = "failed", e.message
     except (OSError, smtplib.SMTPException) as e:
@@ -378,7 +382,7 @@ def smtp_test(id: UUID, s: TenantDb, business_id: BusinessId):
             bounces.open_inbox(a).logout()
             a.imap_status, a.imap_detail = "ok", ""
         except (OSError, imaplib.IMAP4.error, Problem) as e:
-            a.imap_status, a.imap_detail = "failed", str(e)[:300]
+            a.imap_status, a.imap_detail = "failed", providers.inbox_problem(a.imap_host, e)
     s.commit()
     if a.status == "ok":
         start_task(send_account, str(a.id))
@@ -426,6 +430,17 @@ def invoice_create(data: CreateInvoice, s: TenantDb, business_id: BusinessId):
     return result
 
 
+def _blocked(x: Send) -> bool:
+    """Whether a bounce stops new emails to this address. Looked up once per request."""
+    if not x.bounced_at and not x.rejected_address:
+        return False
+    s = object_session(x)
+    if "bounced_addresses" not in s.info:
+        s.info["bounced_addresses"] = set(s.scalars(select(Suppression.email).where(
+            Suppression.business_id == x.business_id, Suppression.reason == "hard_bounce")))
+    return x.to_email in s.info["bounced_addresses"]
+
+
 def send_row(x: Send, about: str = "") -> dict:
     """`about` is the invoice number, the service, the title of the invitation or proposal, or the subject."""
     return {"id": x.id, "batch_id": x.batch_id, "kind": x.kind, "about": about, "to": x.to_email,
@@ -433,7 +448,7 @@ def send_row(x: Send, about: str = "") -> dict:
             "status": x.status, "code": x.server_code, "response": x.server_response, "attempts": x.attempts,
             "not_before": x.not_before if x.status == "queued" else None, "hold": sender.waiting_for(object_session(x), x),
             "at": x.finished_at or x.claimed_at or x.created_at, "bounced_at": x.bounced_at,
-            "bounce_kind": x.bounce_kind, "bounce_detail": x.bounce_detail}
+            "bounce_kind": x.bounce_kind, "bounce_detail": x.bounce_detail, "blocked": _blocked(x)}
 
 
 @router.get("/invoices/{id}")
@@ -659,6 +674,25 @@ def cancel_email(id: UUID, s: TenantDb, business_id: BusinessId):
         raise Problem("This email is no longer waiting.", 409)
     sender.finish(s, x, "cancelled", response="Cancelled by you")
     activity.record(s, "customer", "Email cancelled", x.kind, business_id)
+    s.commit()
+    return {"ok": True}
+
+
+class Unblock(BaseModel):
+    email: Email
+
+
+@router.post("/blocked/remove")
+def unblock(data: Unblock, s: TenantDb, business_id: BusinessId):
+    """Only after a bounce. Who stopped the emails themselves stays on the list."""
+    ledger.lock_business(s, business_id)
+    row = s.scalar(select(Suppression).where(Suppression.business_id == business_id, Suppression.email == data.email))
+    if not row:
+        raise Problem("This address is not blocked.", 404)
+    if row.reason != "hard_bounce":
+        raise Problem("This person stopped your emails, so only they can change that.", 409)
+    s.delete(row)
+    activity.record(s, "customer", "Address unblocked after a bounce", data.email, business_id)
     s.commit()
     return {"ok": True}
 

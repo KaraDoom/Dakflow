@@ -24,6 +24,7 @@ from .errors import Problem
 from .messages import build
 from .models import Allowance, Appointment, Batch, Business, Control, Invoice, ProposalVersion, Send, SmtpAccount, Suppression
 from .net import PinnedSMTP
+from .providers import refused
 from .security import decrypt
 from .timeutil import day_start, next_day_start, now
 
@@ -364,7 +365,7 @@ def _connection_failed(account_id: UUID, error: Exception) -> None:
         account = s.get_one(SmtpAccount, account_id)
         if isinstance(error, smtplib.SMTPAuthenticationError):
             account.status = "failed"
-            account.status_detail = f"The server refused the username or password: {_text(error.smtp_error)}"
+            account.status_detail = refused(account.host, error.smtp_error)
         elif isinstance(error, Problem):
             account.status, account.status_detail = "failed", error.message
         else:

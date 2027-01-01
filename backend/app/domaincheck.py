@@ -25,6 +25,7 @@ from .config import settings
 from .db import system_session
 from .errors import Problem
 from .models import Business, Control, SmtpAccount
+from .mime import MAIL
 from .net import PinnedIMAP
 from .services import live
 from .timeutil import now
@@ -222,12 +223,12 @@ def dns_fixes(address: str, host: str, states: dict, signed_by: str = "") -> lis
 
 def send_check(server: smtplib.SMTP, account: SmtpAccount, token: str) -> bool:
     inbox = live().check_inbox_email
-    m = EmailMessage()
+    m = EmailMessage(policy=MAIL)
     m["From"] = formataddr((account.from_name, account.from_email))
     m["To"], m["Subject"] = inbox, f"Clivoy domain check {token}"
     m["Message-ID"] = make_msgid(domain=account.from_email.split("@")[1])
     m.set_content("This email lets Clivoy check your domain set-up. You can ignore it.")
-    outcome = sender.transmit(server, account.from_email, inbox, m.as_bytes(policy=policy.SMTP))
+    outcome = sender.transmit(server, account.from_email, inbox, m.as_bytes(policy=MAIL))
     return outcome.kind in ("accepted", "unknown")
 
 

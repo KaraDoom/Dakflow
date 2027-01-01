@@ -257,13 +257,13 @@ def test_wrong_password_stops_the_account_and_keeps_the_queue(tenant, smtp):
     assert row["status"] == "failed" and row["waiting"] == 1 and tenant.sends()[0].attempts == 0
 
 
-def report(send_id, status="5.1.1", action="failed"):
+def report(send_id, status="5.1.1", action="failed", code=None, words="Sorry"):
     return (f"From: MAILER-DAEMON@mx.example\r\nSubject: Undelivered\r\nMIME-Version: 1.0\r\n"
             f'Content-Type: multipart/report; report-type=delivery-status; boundary="b"\r\n\r\n'
-            f"--b\r\nContent-Type: text/plain\r\n\r\nSorry\r\n"
+            f"--b\r\nContent-Type: text/plain\r\n\r\n{words}\r\n"
             f"--b\r\nContent-Type: message/delivery-status\r\n\r\nReporting-MTA: dns; mx.example\r\n\r\n"
             f"Final-Recipient: rfc822; x@example.org\r\nAction: {action}\r\nStatus: {status}\r\n"
-            f"Diagnostic-Code: smtp; 550 {status} No such user\r\n\r\n"
+            f"Diagnostic-Code: {code or f'smtp; 550 {status} No such user'}\r\n\r\n"
             f"--b\r\nContent-Type: message/rfc822\r\n\r\nX-Clivoy-ID: {send_id}\r\nSubject: Invoice\r\n\r\nHi\r\n--b--\r\n").encode()
 
 
@@ -274,6 +274,41 @@ def test_bounce_messages_are_understood():
     assert parse(report(i, "4.4.1", "delayed")) is None
     assert parse(report("nonsense")) is None
     assert parse(b"Subject: hello\r\n\r\nhi") is None
+
+
+def test_bounce_without_a_reason_shows_the_words_and_blocks_nobody(tenant, smtp):
+    i = uuid4()
+    words = "This is the mail system at mx.example.\r\n\r\nYour message was rejected: 554 the sending domain has no SPF record"
+    b = parse(report(i, "5.0.0", code="smtp; 5.0.0", words=words))
+    assert b.kind == "soft" and "the sending domain has no SPF record" in b.detail and "mail system" not in b.detail
+    assert parse(report(i, "5.0.0", code="x")).detail == "5.0.0 x Sorry"
+    assert parse(report(i, "5.0.0", code="smtp; 550 mailbox does not exist")).kind == "hard"
+    assert parse(report(i, "5.0.0", code="smtp; 550 blocked, user unknown to our spam policy")).kind == "soft"
+    for status in ("5.3.4", "5.4.1", "5.6.0", "5.7.26"):
+        assert parse(report(i, status, code="smtp; 550 refused by the server")).kind == "soft"
+    tenant.send(tenant.invoice(to="strict@example.org"))
+    sender.run_account(tenant.account)
+    assert apply(tenant.id, Bounce(tenant.sends()[0].id, b.kind, b.detail))
+    assert tenant.send(tenant.invoice(to="strict@example.org")).status_code == 200
+
+
+def test_address_is_unblocked_after_a_bounce_but_never_after_an_opt_out(tenant, smtp):
+    inv = tenant.invoice(to="late@example.org")
+    tenant.send(inv)
+    sender.run_account(tenant.account)
+    apply(tenant.id, Bounce(tenant.sends()[0].id, "hard", "5.1.1"))
+    other = Tenant("Other", port=smtp.port)
+    unblock = lambda t, to: t.http.post("/api/blocked/remove", json={"email": to}).status_code
+    assert unblock(other, "late@example.org") == 404
+    assert tenant.http.get(f"/api/invoices/{inv}").json()["sends"][0]["blocked"] is True
+    assert unblock(tenant, "Late@Example.org") == 200 and unblock(tenant, "late@example.org") == 404
+    assert tenant.http.get(f"/api/invoices/{inv}").json()["sends"][0]["blocked"] is False
+    assert tenant.send(tenant.invoice(to="late@example.org")).status_code == 200
+    with system_session() as s:
+        s.add(Suppression(business_id=tenant.id, email="stop@example.org", reason="opt_out"))
+        s.commit()
+    assert unblock(tenant, "stop@example.org") == 409
+    assert tenant.send(tenant.invoice(to="stop@example.org")).status_code == 409
 
 
 def test_late_bounce_stays_counted_and_blocks_the_address(tenant, smtp):

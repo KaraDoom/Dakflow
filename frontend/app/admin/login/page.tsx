@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Button, ErrorNote, Field } from "@/components/ui";
+import { Button, ErrorNote, Field, Password } from "@/components/ui";
 import { api, useAction } from "@/lib/api";
 
 export default function AdminLogin() {
@@ -23,7 +23,7 @@ export default function AdminLogin() {
     <h1>{step === "password" ? "Admin sign in" : step === "setup" ? "Turn on two-step verification" : "Enter your code"}</h1>
     {step === "password" ? <form className="stack" onSubmit={login} noValidate>
       <Field label="Email"><input type="email" name="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
-      <Field label="Password"><input type="password" name="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+      <Field label="Password"><Password name="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
       <ErrorNote error={error} /><Button main type="submit" busy={busy}>Continue</Button><p className="small"><Link href="/forgot">Forgot password?</Link></p></form>
       : <form className="stack" onSubmit={verify} noValidate>
         {setup && step === "setup" ? <><p>Scan this with an authenticator app on your phone, such as Google Authenticator. Then type the 6-digit code it shows.</p>
