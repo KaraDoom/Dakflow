@@ -15,7 +15,8 @@ const during = (t: number, a: number, b: number, c: number, d: number) => part(t
 
 const LENGTH = 5.4; // screens of scrolling
 const STOPS = [["Proposal", 1.45], ["Booking", 2.6], ["Invoice", 3.8], ["Paid", 4.9]] as const;
-const DAYS = ["Mon 11", "Tue 12", "Wed 13"], TIMES = ["10:00 am", "11:30 am", "2:00 pm", "4:30 pm"];
+/* The papers say what goes where. They never show a made-up business, client, amount or date. */
+const DAYS = ["Mon", "Tue", "Wed"], TIMES = ["Morning", "Midday", "Afternoon", "Evening"];
 
 export function Film() {
   const root = useRef<HTMLElement>(null);
@@ -122,18 +123,18 @@ export function Film() {
         </div>
         <div className="mail" aria-hidden="true">
           <i className="mail__back" data-film="back" /><i className="mail__flap" data-film="flap" />
-          <div className="mail__front" data-film="front"><p><strong>Northlight Studio</strong><br />hello@northlight.example</p><p className="mail__to">To: Maya Cole<br />Shop photography</p></div>
+          <div className="mail__front" data-film="front"><p><strong>Your business</strong><br />Your own email address</p><p className="mail__to">To: your client<br />Your proposal</p></div>
         </div>
       </div>
 
       <div className="shot shot--dark">
         <div className="say" data-film="t1"><h2>They say yes on the page</h2><p>Write a proposal or upload your PDF. Your client opens a private link and accepts, declines or books a call. No login needed.</p></div>
-        <article className="paper" data-film="proposal" aria-label="Example proposal">
-          <header><p className="paper__who">Northlight Studio</p><p className="paper__kind">Proposal</p></header>
-          <h3>Shop photography for your spring range</h3>
-          <p className="paper__soft">One day in your shop, then 14 edited pictures for your website and social pages.</p>
-          <dl><div><dt>Photography, one day</dt><dd>$600.00</dd></div><div><dt>14 edited pictures</dt><dd>$200.00</dd></div><div><dt>Tax 10%</dt><dd>$80.00</dd></div></dl>
-          <p className="paper__sum"><span>Total</span><span>$880.00</span></p>
+        <article className="paper" data-film="proposal" aria-label="What a proposal shows">
+          <header><p className="paper__who">Your business</p><p className="paper__kind">Proposal</p></header>
+          <h3>The work you offer</h3>
+          <p className="paper__soft">Your introduction, in your own words, or the PDF you already have.</p>
+          <dl><div><dt>Each item</dt><dd>Your price</dd></div><div><dt>Tax, if you charge it</dt><dd>Your rate</dd></div><div><dt>Open until</dt><dd>Your date</dd></div></dl>
+          <p className="paper__sum"><span>Total</span><span>Added up for you</span></p>
           <div className="paper__acts"><span className="act act--on">Accept</span><span className="act">Book a call</span><span className="act">Decline</span></div>
           <p className="stamp" data-film="accepted">Accepted</p>
         </article>
@@ -141,24 +142,24 @@ export function Film() {
 
       <div className="shot">
         <div className="say" data-film="t2"><h2>They pick a time that suits you both</h2><p>Your booking link shows only your free times. Clients get a calendar invite, and a reminder the day before.</p></div>
-        <article className="paper" data-film="booking" aria-label="Example booking">
-          <header><p className="paper__who">Northlight Studio</p><p className="paper__kind">Book a time</p></header>
-          <h3>Photography day</h3>
-          <p className="paper__soft">January 2027</p>
+        <article className="paper" data-film="booking" aria-label="What a booking page shows">
+          <header><p className="paper__who">Your business</p><p className="paper__kind">Book a time</p></header>
+          <h3>Your service</h3>
+          <p className="paper__soft">Only the times you are free</p>
           <ul className="days">{DAYS.map((d, n) => <li key={d} data-on={n === 1 || undefined}>{d}</li>)}</ul>
           <ul className="times">{TIMES.map((x, n) => <li key={x}>{x}{n === 1 && <b data-film="slot">{x}</b>}</li>)}</ul>
-          <p className="remind" data-film="remind"><strong>Booked for Tuesday 12 January, 11:30 am</strong><br />A reminder goes out the day before</p>
+          <p className="remind" data-film="remind"><strong>Booked, with a calendar invite</strong><br />A reminder goes out the day before</p>
         </article>
       </div>
 
       <div className="shot">
         <div className="say" data-film="t3"><h2>The invoice writes itself</h2><p>An accepted proposal becomes a draft invoice, tax included. Billing many clients? Upload one CSV and check every row before you send.</p></div>
-        <article className="paper" data-film="invoice" aria-label="Example invoice">
-          <header><p className="paper__who">Northlight Studio</p><p className="paper__kind">Invoice</p></header>
-          <h3>INV-0042</h3>
-          <p className="paper__soft">Maya Cole, due 26 January 2027</p>
-          <dl><div data-row=""><dt>Photography, one day</dt><dd>$600.00</dd></div><div data-row=""><dt>14 edited pictures</dt><dd>$200.00</dd></div><div data-row=""><dt>Tax 10%</dt><dd>$80.00</dd></div></dl>
-          <p className="paper__sum" data-row=""><span>Total</span><span>$880.00</span></p>
+        <article className="paper" data-film="invoice" aria-label="What an invoice shows">
+          <header><p className="paper__who">Your business</p><p className="paper__kind">Invoice</p></header>
+          <h3>The work you agreed</h3>
+          <p className="paper__soft">Your client and your due date</p>
+          <dl><div data-row=""><dt>Each item</dt><dd>As accepted</dd></div><div data-row=""><dt>Tax</dt><dd>As accepted</dd></div><div data-row=""><dt>Your logo and details</dt><dd>Filled in</dd></div></dl>
+          <p className="paper__sum" data-row=""><span>Total</span><span>As accepted</span></p>
           <div className="online" data-row=""><span className="act act--on">Pay online</span><p>Your own payment link, on every invoice</p></div>
           <p className="stamp" data-film="paid">Paid</p>
         </article>

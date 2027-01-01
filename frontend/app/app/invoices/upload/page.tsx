@@ -17,7 +17,7 @@ export default function Upload() {
     <section className="section"><h2>Send all {count(ids.length)}</h2><SendPanel ids={ids} onSent={setSent} /></section></>;
   return <>
     <Head title="Upload invoices" sub="One row makes one invoice. Nothing is sent until you confirm." back={["/app/invoices", "Back to invoices"]} />
-    <CsvSteps path="/csv" sample={<p><a href={fileUrl("/csv/sample")} download>Download a template</a></p>}>{({ preview, good, bad, body, nav }) => {
+    <CsvSteps path="/csv" sample={<p className="help"><a href={fileUrl("/csv/template")} download>Download an empty file with the right columns</a>. Write dates as day/month/year, and leave the tax columns empty if you charge no tax.</p>}>{({ preview, good, bad, body, nav }) => {
       const blocked = good.filter((r) => r.blocked).length;
       const create = () => run(async () => { const r = await api("POST", "/csv/create", { ...body, key, skip_errors: true }); renew(); setIds(r.ids); });
       return <>

@@ -126,8 +126,8 @@
 .log { list-style: none; margin: var(--space-2xl) 0 0; padding: 0; border-top: 1px solid var(--color-ink); }
 .log li { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.1fr); gap: var(--space-md); align-items: center; padding: 22px 0; border-bottom: 1px solid var(--color-rule-2); }
 .log strong { font-size: 1.2rem; font-weight: 600; letter-spacing: -0.015em; }
-.log .fig { color: var(--color-muted); overflow-wrap: anywhere; }
-.log__is { font-weight: 600; text-align: right; }
+.log span { color: var(--color-muted); }
+.log .log__then { color: inherit; font-weight: 600; text-align: right; }
 .log__is--good { color: var(--color-success); } .log__is--bad { color: var(--color-error); } .log__is--warn { color: var(--color-warn); }
 .home .log__note { margin-top: var(--space-md); }
 .start { list-style: none; margin: var(--space-2xl) 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-lg); }
@@ -161,7 +161,7 @@
 }
 @media (max-width: 40rem) {
   .start, .party { grid-template-columns: minmax(0, 1fr); }
-  .log li { grid-template-columns: minmax(0, 1fr); gap: 4px; } .log__is { text-align: left; }
+  .log li { grid-template-columns: minmax(0, 1fr); gap: 4px; } .log .log__then { text-align: left; }
   .seg label { min-height: 44px; }
 }
 /* Small phones: both buttons stay on one line, clear of the envelope. */
