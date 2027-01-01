@@ -8,7 +8,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select, text
 
-from app import domaincheck, net, sender
+from app import net, sender
 from app.config import Settings, settings
 from app.db import system_session
 from app.errors import Problem
@@ -277,12 +277,3 @@ def test_text_in_an_invoice_cannot_become_html_or_headers(tenant, smtp):
     sender.run_account(tenant.account)
     mail = message_from_bytes(smtp.messages[0][1], policy=policy.default)
     assert mail["Bcc"] is None and "<script>" not in mail.get_body(("html",)).get_content()
-
-
-def test_domain_records(monkeypatch):
-    answers = {"a.example.com": ["v=spf1 -all"], "_dmarc.example.com": ["v=DMARC1; p=none"]}
-    monkeypatch.setattr(domaincheck, "_txt", lambda name: answers.get(name, []))
-    assert domaincheck.check_dns("a.example.com") == ("pass", "pass")
-    assert domaincheck.check_dns("other.test") == ("missing", "missing")
-    head = b"Authentication-Results: mx.ours; dkim=%b header.i=@a.com; spf=pass\r\nAuthentication-Results: forged; dkim=pass\r\n\r\n"
-    assert [domaincheck.read_verdict(head % v) for v in (b"pass", b"fail", b"none")] == ["pass", "invalid", "missing"]

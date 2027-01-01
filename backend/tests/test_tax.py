@@ -393,7 +393,7 @@ def test_migration_keeps_old_invoices(monkeypatch):
         with db.begin() as c:
             b, i = uuid4(), uuid4()
             c.execute(text("INSERT INTO businesses (id, name, contact_name, email, phone, address, upi_id, payment_link, invoice_prefix, "
-                           "next_invoice_number, status, daily_limit) VALUES (:b,'Old','','o@example.org','','Pune','','','INV-',8,'active',50)"), {"b": b})
+                           "next_invoice_number, status, daily_limit) VALUES (:b,'Old','','o@example.org','','Pune','','','INV-',8,'active',200)"), {"b": b})
             c.execute(text("INSERT INTO invoices (id, business_id, number, status, payment_status, client_name, client_email, client_address, "
                            "issue_date, notes, total, public_token) VALUES (:i,:b,'A-LONG-NUMBER-FROM-BEFORE-0007','sent','unpaid','R','r@example.org','',"
                            "'2026-05-01','',361.50,'tok')"), {"i": i, "b": b})

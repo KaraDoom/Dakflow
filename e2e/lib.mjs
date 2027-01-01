@@ -11,8 +11,9 @@ export const PASSWORD = "correct horse battery";
 if (!/^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(BASE + "/")) throw new Error("These tests create accounts and send test emails, so they only run on localhost.");
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
-export async function mail(to, has, after = 0) {
-  for (let i = 0; i < 80; i++) {
+// Emails from one account leave 5 to 20 seconds apart, so the last one of a batch takes minutes.
+export async function mail(to, has, after = 0, seconds = 300) {
+  for (let i = 0; i < seconds * 2; i++) {
     const list = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent(`to:${to}`)}&limit=20`)).json();
     const hit = list.messages.find((m) => m.Subject.includes(has) && Date.parse(m.Created) > after);
     if (hit) return (await fetch(`${MAIL}/api/v1/message/${hit.ID}`)).json();

@@ -13,7 +13,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import and_, func, or_, select
 
-from .. import activity, bounces, domaincheck, invoicing, ledger, sender, tax
+from .. import activity, bounces, domaincheck, invoicing, ledger, pace, providers, sender, tax
 from ..config import settings
 from ..errors import Problem
 from ..invoicing import Email, InvoiceIn
@@ -66,7 +66,7 @@ def dashboard(s: TenantDb, business_id: BusinessId):
         "smtp_ready": any(a.status == "ok" for a in accounts), "smtp_count": len(accounts),
         "smtp_problem": next((a.label for a in accounts if a.status == "failed"), None),
         "paused_batches": paused, "details_ready": bool(biz.address and (biz.upi_id and biz.currency == "INR" or biz.payment_link)),
-        "daily_limit": biz.daily_limit, "sent_today": sender.sent_today(s, Send.business_id, business_id),
+        "daily_limit": pace.business_limit(s, biz), "sent_today": sender.sent_today(s, Send.business_id, business_id),
         "recent": [_invoice_row(i) for i in recent],
     }
 
@@ -234,12 +234,21 @@ class SmtpIn(BaseModel):
 
 def _smtp_row(s, a: SmtpAccount) -> dict:
     """Passwords are never part of this."""
+    biz = s.get_one(Business, a.business_id)
+    sent, limit = sender.sent_today(s, Send.smtp_account_id, a.id), pace.account_limit(biz, a)
+    kept = sender.reminders_today(s, Send.smtp_account_id, a.id)
+    first = "waiting" if a.check_waiting else "unchecked"
     keys = ("id", "label", "from_name", "from_email", "host", "port", "security", "username", "daily_limit", "status",
-            "status_detail", "tested_at", "spf", "dkim", "dmarc", "checked_at", "pause_reason", "imap_host",
+            "status_detail", "tested_at", "checked_at", "check_waiting", "check_problem", "dns_fixes", "pause_reason", "imap_host",
             "imap_port", "imap_username", "imap_status", "imap_detail")
     return {k: getattr(a, k) for k in keys} | {
+        k: first if getattr(a, k) == "unchecked" else getattr(a, k) for k in domaincheck.CHECKS} | {
+        "verified": pace.verified(a), "free_address": providers.is_free(a.from_email),
+        "today_limit": limit, "limit_reached": sent + kept >= limit, "reminders_today": kept,
+        # The limit cannot grow while nobody can see the bounces.
+        "needs_bounce_inbox": pace.verified(a) and biz.daily_limit is None and a.imap_status != "ok" and limit < a.daily_limit,
         "paused_until": a.paused_until if a.paused_until and a.paused_until > now() else None,
-        "sent_today": sender.sent_today(s, Send.smtp_account_id, a.id),
+        "sent_today": sent,
         "waiting": s.scalar(select(func.count()).select_from(Send).where(
             Send.smtp_account_id == a.id, Send.status == "queued"))}
 
@@ -255,7 +264,7 @@ def smtp_list(s: TenantDb):
 
 
 def _apply_smtp(a: SmtpAccount, d: SmtpIn) -> None:
-
+    before = (a.from_email, a.host, a.username)
     local = settings().allow_private_smtp
     if not local and d.port not in SMTP_PORTS:
         raise Problem("Use port 465, 587 or 2525.", field="port")
@@ -282,12 +291,16 @@ def _apply_smtp(a: SmtpAccount, d: SmtpIn) -> None:
         a.imap_password_enc = encrypt(d.imap_password)
     if imap_moved:
         a.imap_uidvalidity = a.imap_last_uid = 0
+        a.imap_since = None
     if not a.imap_host:
         a.imap_password_enc = ""
     a.imap_status = "untested" if a.imap_host else "off"
     a.imap_detail = ""
     a.status, a.status_detail, a.paused_until, a.pause_reason = "untested", "", None, ""
-    a.spf = a.dkim = a.dmarc = "unchecked"
+    if before != (a.from_email, a.host, a.username):  # another sender: it has to earn its limit itself
+        a.spf = a.dkim = a.dmarc = "unchecked"
+        a.check_waiting, a.check_problem, a.check_sent_at, a.checked_at, a.dns_fixes = False, "", None, None, []
+        a.warm_step, a.warm_since = 0, now()
 
 
 @router.post("/smtp")
@@ -327,18 +340,19 @@ def smtp_delete(id: UUID, s: TenantDb, business_id: BusinessId):
 
 @router.post("/smtp/{id}/test")
 def smtp_test(id: UUID, s: TenantDb, business_id: BusinessId):
-    """Sign in to the server, check the domain records, and try the bounce inbox if there is one."""
+    """Sign in to the server, send a check email, and try the bounce inbox if there is one."""
     rate_limit("smtp-test", str(business_id), 20, 900)
     a = _account(s, id)
     a.tested_at = now()
     try:
         server = sender.connect(a)
         try:
-            a.check_token = secrets.token_hex(12)
-            a.dkim = domaincheck.send_probe(server, a)
+            domaincheck.start_check(server, a, secrets.token_hex(12))
         finally:
             server.close()
-        a.status, a.status_detail, a.paused_until, a.pause_reason = "ok", "", None, ""
+        a.status, a.status_detail = "ok", ""
+        if a.pause_reason != "daily limit":  # a test does not lift the provider's limit
+            a.paused_until, a.pause_reason = None, ""
     except smtplib.SMTPAuthenticationError as e:
         a.status = "failed"
         a.status_detail = ("The server refused the username or password. Gmail and some others need an app password. "
@@ -347,8 +361,9 @@ def smtp_test(id: UUID, s: TenantDb, business_id: BusinessId):
         a.status, a.status_detail = "failed", e.message
     except (OSError, smtplib.SMTPException) as e:
         a.status, a.status_detail = "failed", f"Could not connect. Check the server name, port and security. ({sender._text(e)})"
-    a.spf, a.dmarc = domaincheck.check_dns(a.from_email.split("@")[1])
-    a.checked_at = now()
+    if a.status == "ok" and settings().sender_checks and not a.dns_fixes:
+        # Shows what is surely missing at once. The check email decides the rest a minute later.
+        a.dns_fixes = domaincheck.dns_fixes(a.from_email, a.host, {c: getattr(a, c) for c in domaincheck.CHECKS})
     if a.imap_host:
         try:
             bounces.open_inbox(a).logout()

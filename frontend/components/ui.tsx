@@ -40,7 +40,7 @@ const WORDS: Record<string, [string, string]> = {
   unknown: ["Unclear", "warn"], accepted: ["Accepted by server", "good"], bounced: ["Bounced", "bad"],
   paid: ["Paid", "good"], unpaid: ["Unpaid", ""], active: ["Active", "good"], suspended: ["Suspended", "bad"],
   ok: ["Working", "good"], untested: ["Not tested", "warn"], off: ["Not connected", ""],
-  pass: ["Found", "good"], missing: ["Missing", "warn"], invalid: ["Not valid", "bad"], unchecked: ["Not checked", ""], waiting: ["Checking", ""],
+  pass: ["Passed", "good"], missing: ["Missing", "warn"], invalid: ["Failed", "bad"], unchecked: ["Not checked", ""], waiting: ["Checking", ""],
   warn: ["Warning", "warn"], new: ["New", "warn"], contacted: ["Contacted", ""], approved: ["Approved", "good"], rejected: ["Rejected", ""],
   cancelled: ["Cancelled", ""], booked: ["Booked", "good"], confirmed: ["Confirmed by client", "good"], request: ["New time asked", "warn"],
   yes: ["Yes", "good"], no: ["No", ""], maybe: ["Maybe", "warn"],

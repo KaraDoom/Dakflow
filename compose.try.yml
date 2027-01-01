@@ -9,6 +9,7 @@ x-api: &api
   environment: &env
     ENVIRONMENT: development
     ALLOW_PRIVATE_SMTP: "true"
+    SENDER_CHECKS: "false"  # the test mail server cannot check SPF, DKIM and DMARC
     PUBLIC_URL: http://localhost:3000
     SYSTEM_SMTP_HOST: mailpit
     LINK_SIGNING_KEY: only-for-trying-dakflow-on-your-own-computer
