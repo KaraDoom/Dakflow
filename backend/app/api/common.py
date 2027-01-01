@@ -23,7 +23,7 @@ OPENED_LIFE = timedelta(hours=2)  # the admin in a customer's account
 # Features the admin can turn off for a business, and the start of their addresses. "booking" and "bulk" are also
 # checked where a page is opened to clients and where many emails are queued.
 FEATURES = {"proposals": ("proposals",), "invoices": ("invoices", "csv"),
-            "appointments": ("appointments", "calendar", "services", "blocked-dates"), "booking": (),
+            "appointments": ("appointments", "calendar", "connections", "services", "blocked-dates"), "booking": (),
             "invitations": ("invitations",), "bulk": ("mailings", "csv", "appointments/csv")}
 
 

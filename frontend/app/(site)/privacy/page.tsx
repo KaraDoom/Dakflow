@@ -19,10 +19,16 @@ export default async function Privacy() {
     <h2>If a business used Clivoy to contact you</h2><p>We store what that business entered about you, such as your name, email address, phone, address and tax number, and the document, appointment or invitation it sent you. We also store the answer of your email server. The business decides what to enter and why. We handle it for that business.</p>
     <h2>If you answer or book online</h2><p>We store what you type when you book an appointment, answer an invitation, or accept or decline a proposal, and the business that sent you the link can see it. If you report a page, we store your report and your email address if you give one. Only we see reports.</p>
     <h2>Connected inboxes</h2><p>A business can connect its inbox so that Clivoy can find returned emails. Clivoy reads the sender and type of new messages, opens only those that look like returned emails, and never changes or deletes anything in the inbox.</p>
+    <h2>Connected calendars and video accounts</h2><p>A business can connect Google Calendar, Outlook or Zoom. Clivoy then:</p>
+    <ul><li>reads when the calendar is busy, to hide those times from clients. It does not read what the events are about</li>
+      <li>adds, changes and removes only the events and video meetings of appointments made with Clivoy</li>
+      <li>stores the address of the connected account, its busy times, and the keys for access, which are encrypted</li></ul>
+    <p>We use this only to run the booking calendar. We do not sell it, use it for advertising or to train AI, and nobody here reads it, unless the business asks for help, or it is needed for security or by law. The business can disconnect at any time, and we then delete the keys and busy times. Clivoy’s use of information received from Google APIs follows the <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noreferrer">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
     <h2>Technical details and cookies</h2><p>We use your IP address to limit repeated tries and stop misuse. We use one cookie to keep you signed in, and your browser remembers whether your menu is open. We do not use advertising or tracking cookies.</p>
     <h2>Who else receives your details</h2><p>We do not sell your details or use them for advertising. They are shared only with:</p>
     <ul><li>the business that you are dealing with, and its email provider and yours, which carry the emails</li>
       <li>the companies that host Clivoy and carry our own messages, such as password links</li>
+      <li>Google, Microsoft or Zoom, if the business connected its account there. They get the time of an appointment and, in its calendar, the client’s name, email address, phone and place</li>
       <li>Cloudflare, on booking pages that use its Turnstile check. It receives technical details, such as your IP address, to check that you are a person</li>
       <li>authorities, when the law requires it</li></ul>
     <p>These companies may keep or handle details in other countries.</p>

@@ -17,6 +17,7 @@ celery.conf.update(
         "checks": {"task": "app.tasks.checks", "schedule": 600, "options": {"expires": 500}},
         "daily_limits": {"task": "app.tasks.daily_limits", "schedule": 3600, "options": {"expires": 3000}},
         "events": {"task": "app.tasks.events", "schedule": 120, "options": {"expires": 100}},
+        "outside": {"task": "app.tasks.outside", "schedule": 30, "options": {"expires": 25}},
         "warnings": {"task": "app.tasks.warnings", "schedule": 600, "options": {"expires": 500}},
     },
 )
@@ -59,6 +60,21 @@ def events():
     from .events import send_reminders
     for account_id in send_reminders():
         send_account.apply_async([str(account_id)], expires=60)
+
+
+@celery.task
+def outside():
+    from .outside import due
+    for id in due():
+        sync_appointment.apply_async([str(id)], expires=60)
+
+
+@celery.task
+def sync_appointment(id: str):
+    from .outside import sync
+    if sync(UUID(id)):
+        from .api.appointments import start_sending
+        start_sending(UUID(id))
 
 
 @celery.task

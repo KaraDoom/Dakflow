@@ -13,7 +13,7 @@ from .. import activity, announce, invoicing, ledger, pace, prices, scheduling, 
 from ..config import plans, settings
 from ..errors import Problem
 from ..invoicing import Email
-from ..models import (AbuseReport, Activity, Announcement, AnnouncementSend, Application, AuthToken, Batch, Business, Calendar, CompanyDetails,
+from ..models import (AbuseReport, Activity, Announcement, AnnouncementSend, Application, AuthToken, Batch, Business, Calendar, CompanyDetails, Connection,
                       Control, LoginSession, Payment, PriceSettings, Send, Service, SmtpAccount, Subscription, User)
 from ..sender import sent_today
 from ..timeutil import day_start, now, today
@@ -61,7 +61,7 @@ def stop_all(data: Switch, s: AdminDb):
 
 # --- Clivoy's own services, and emails from the admin ----------------------------------------
 
-Group = Literal["email", "booking", "inbox"]
+Group = Literal["email", "booking", "inbox", "google", "microsoft", "zoom"]
 Host = Annotated[str, Field(min_length=3, max_length=253, pattern=r"^[A-Za-z0-9.-]+$")]
 Port = Annotated[int, Field(ge=1, le=65535)]
 Secret = Annotated[str, Field(default="", max_length=500)]  # empty keeps the saved one
@@ -95,6 +95,24 @@ class InboxService(Trimmed):
     check_inbox_auth_server: Host
 
 
+ClientId = Annotated[str, Field(min_length=5, max_length=200, pattern=r"^[\w.-]+$")]
+
+
+class GoogleService(Trimmed):
+    google_client_id: ClientId
+    google_client_secret: Secret
+
+
+class MicrosoftService(Trimmed):
+    microsoft_client_id: ClientId
+    microsoft_client_secret: Secret
+
+
+class ZoomService(Trimmed):
+    zoom_client_id: ClientId
+    zoom_client_secret: Secret
+
+
 @router.get("/services")
 def get_services(_: AdminId):
     return services.overview()
@@ -120,6 +138,21 @@ def save_booking_service(data: BookingService, s: AdminDb):
 @router.put("/services/inbox")
 def save_inbox_service(data: InboxService, s: AdminDb):
     return _save_service(s, "inbox", data)
+
+
+@router.put("/services/google")
+def save_google(data: GoogleService, s: AdminDb):
+    return _save_service(s, "google", data)
+
+
+@router.put("/services/microsoft")
+def save_microsoft(data: MicrosoftService, s: AdminDb):
+    return _save_service(s, "microsoft", data)
+
+
+@router.put("/services/zoom")
+def save_zoom(data: ZoomService, s: AdminDb):
+    return _save_service(s, "zoom", data)
 
 
 @router.delete("/services/{group}")
@@ -581,6 +614,7 @@ def delete_customer(id: UUID, data: DeleteCustomer, s: AdminDb):
         raise Problem("The name is not the same. Nothing was deleted.", field="name")
     if s.scalar(select(Send.id).where(Send.business_id == id, Send.status == "sending").limit(1)):
         raise Problem("An email of this customer is going out right now. Try again in a minute.", 409)
+    s.execute(delete(Connection).where(Connection.business_id == id))
     s.execute(select(func.erase_business(id)))
     activity.record(s, "admin", "Customer deleted", "All their data was deleted. The payments are kept.", id)
     s.commit()

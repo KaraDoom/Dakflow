@@ -44,6 +44,16 @@ class Settings(BaseSettings):
     turnstile_site_key: str = ""
     turnstile_secret_key: str = ""
 
+    # The accounts that businesses can connect. Each is offered once its two keys are set.
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    microsoft_client_id: str = ""
+    microsoft_client_secret: str = ""
+    zoom_client_id: str = ""
+    zoom_client_secret: str = ""
+    # A server that plays Google, Microsoft and Zoom in local tests. Refused in production.
+    outside_test_url: str = ""
+
     # Only for local testing with Mailpit. Refused in production.
     allow_private_smtp: bool = False
 
@@ -64,6 +74,8 @@ class Settings(BaseSettings):
         if self.production:
             if self.allow_private_smtp:
                 raise ValueError("ALLOW_PRIVATE_SMTP must be off in production")
+            if self.outside_test_url:
+                raise ValueError("OUTSIDE_TEST_URL must be empty in production")
             if not self.sender_checks:
                 raise ValueError("SENDER_CHECKS must be on in production")
             if not self.public_url.startswith("https://"):

@@ -8,17 +8,17 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 
-from .. import activity, bulk, captcha, ledger, questions, scheduling, sender
+from .. import activity, bulk, captcha, ledger, outside, questions, scheduling, sender
 from ..config import limits, settings
 from ..db import system_session
 from ..errors import Problem
 from ..invoicing import once
 from ..messages import appointment_url, calendar_file, way_lines
-from ..models import Appointment, BlockedDate, Business, Calendar, Mailing, ProposalVersion, Send, Service
+from ..models import Appointment, BlockedDate, Business, Calendar, Connection, Mailing, ProposalVersion, Send, Service
 from ..render import qr_data_uri, upi_link
 from ..scheduling import CalendarIn, Client, DayHours, Guest, Kind, PageIn, ServiceIn, Way
 from ..services import live
-from ..tasks import send_account, system_email
+from ..tasks import send_account, sync_appointment, system_email
 from ..timeutil import moment_of, now, read_zone, today, zones
 from .business import CsvIn, Key, _proposal_of, csv_file, like, picture, send_row
 from .common import BusinessId, TenantDb, client_ip, find, page, rate_limit, start_task
@@ -26,11 +26,18 @@ from .common import BusinessId, TenantDb, client_ip, find, page, rate_limit, sta
 router = APIRouter()
 
 
-def _start_sending(s, appointment_id) -> None:
-    """After the commit: send what is ready now. Reminders wait for their own time."""
+def _start(s, appointment_id) -> None:
+    """After the commit: send what is ready now, and bring connected accounts in line. Reminders wait for their own time."""
+    if s.scalar(select(Appointment.sync_at).where(Appointment.id == appointment_id)):
+        start_task(sync_appointment, str(appointment_id))
     for account_id in s.scalars(select(Send.smtp_account_id).where(
             Send.appointment_id == appointment_id, Send.status == "queued", Send.not_before.is_(None)).distinct()):
         start_task(send_account, str(account_id))
+
+
+def start_sending(appointment_id: UUID) -> None:
+    with system_session() as s:
+        _start(s, appointment_id)
 
 
 def _local(c: Calendar, value: datetime) -> datetime:
@@ -56,6 +63,7 @@ def calendar(s: TenantDb, business_id: BusinessId):
         "page": {"title": c.title, "intro": c.intro, "color": c.color, "slug": c.slug, "notify": c.notify,
                  "has_photo": _has_photo(s, c), "has_logo": _has_logo(s, biz)},
         "currency": biz.currency, "business": {"name": biz.name, "address": biz.address, "phone": biz.phone, "email": biz.email},
+        "makers": list(s.scalars(select(Connection.provider).where(Connection.problem == ""))), "can_connect": any(all(outside.keys(live(), p)) for p in outside.PROVIDERS),
         "can_pay": bool(biz.payment_link or biz.upi_id and biz.currency == "INR"),
         "usual": {"notice_minutes": limits()["booking_notice_minutes"], "days_ahead": limits()["booking_days_ahead"]},
         "services": [service_row(c, x) for x in s.scalars(select(Service).order_by(Service.active.desc(), Service.created_at))],
@@ -215,7 +223,7 @@ def unblock(day: date, s: TenantDb, business_id: BusinessId):
 def row(a: Appointment) -> dict:
     return {"id": a.id, "service": a.service_name, "starts_at": a.starts_at, "ends_at": a.ends_at, "status": a.status,
             "client_name": a.client_name, "client_email": a.client_email, "client_phone": a.client_phone,
-            "source": a.source, "requested_start": a.requested_start, "email_problem": a.email_problem,
+            "source": a.source, "requested_start": a.requested_start, "email_problem": a.email_problem, "sync_problem": a.sync_problem,
             "past": a.starts_at <= now(), "taken_down": a.taken_down_at is not None, "way": a.way, "guests": a.guests}
 
 
@@ -261,6 +269,7 @@ def times(service_id: UUID, day: date, s: TenantDb, business_id: BusinessId):
     c = s.get(Calendar, business_id)
     if not c:
         return {"times": []}
+    outside.refresh_busy(business_id, 60)
     free = scheduling.free_times(s, c, scheduling.rules(c, find(s, Service, service_id)), day, 1)
     return {"times": free.get(day.isoformat(), [])}
 
@@ -287,7 +296,7 @@ def create(data: BookIn, s: TenantDb, business_id: BusinessId):
         return {"id": str(a.id)}
     result = once(s, business_id, data.key, make)
     s.commit()
-    _start_sending(s, result["id"])
+    _start(s, result["id"])
     return result
 
 
@@ -315,7 +324,7 @@ def cancel(id: UUID, s: TenantDb, business_id: BusinessId, data: Cancel | None =
     a, c = _locked(s, business_id, id)
     scheduling.cancel(s, a, c, by_client=False, message=data.message if data else "")
     s.commit()
-    _start_sending(s, id)
+    _start(s, id)
     return {"ok": True}
 
 
@@ -324,7 +333,7 @@ def accept(id: UUID, s: TenantDb, business_id: BusinessId):
     a, c = _locked(s, business_id, id)
     scheduling.accept(s, a, c)
     s.commit()
-    _start_sending(s, id)
+    _start(s, id)
     return {"ok": True}
 
 
@@ -337,7 +346,7 @@ def change_way(id: UUID, data: NewWay, s: TenantDb, business_id: BusinessId):
     a, c = _locked(s, business_id, id)
     scheduling.change_way(s, a, c, data, data.message)
     s.commit()
-    _start_sending(s, id)
+    _start(s, id)
     return {"ok": True}
 
 
@@ -350,7 +359,7 @@ def set_guests(id: UUID, data: Guests, s: TenantDb, business_id: BusinessId):
     a, c = _locked(s, business_id, id)
     scheduling.set_guests(s, a, c, data.guests)
     s.commit()
-    _start_sending(s, id)
+    _start(s, id)
     return {"ok": True}
 
 
@@ -359,7 +368,7 @@ def confirm_again(id: UUID, s: TenantDb, business_id: BusinessId):
     a, c = _locked(s, business_id, id)
     scheduling.confirm_again(s, a, c)
     s.commit()
-    _start_sending(s, id)
+    _start(s, id)
     return {"ok": True}
 
 
@@ -373,7 +382,7 @@ def move(id: UUID, data: Move, s: TenantDb, business_id: BusinessId):
     a, c = _locked(s, business_id, id)
     scheduling.move(s, a, c, _local(c, data.start), data.message)
     s.commit()
-    _start_sending(s, id)
+    _start(s, id)
     return {"ok": True}
 
 
@@ -386,7 +395,7 @@ def decide(id: UUID, data: Decide, s: TenantDb, business_id: BusinessId):
     a, c = _locked(s, business_id, id)
     scheduling.decide(s, a, c, data.accept)
     s.commit()
-    _start_sending(s, id)
+    _start(s, id)
     return {"ok": True}
 
 
@@ -532,6 +541,7 @@ def booking_times(token: str, service_id: UUID, request: Request, first: date | 
         c, biz = _open_calendar(s, token)
         if not _is_open(c, biz):
             return {"days": {}}
+        outside.refresh_busy(biz.id, 60)
         return _free(s, c, scheduling.rules(c, find(s, Service, service_id, business_id=biz.id, active=True)), first, days)
 
 
@@ -572,6 +582,7 @@ def book(token: str, data: PublicBooking, request: Request):
         c, biz = _open_calendar(s, token)
         rate_limit("book-email", data.client_email, 5, 86400)
         rate_limit("book-business", str(biz.id), 200, 3600)
+        outside.refresh_busy(biz.id, 10)
         news = []
 
         def make():
@@ -598,7 +609,7 @@ def book(token: str, data: PublicBooking, request: Request):
                     "pending": service.needs_approval, "next": service.after_url}
         result = once(s, biz.id, f"public:{data.key}"[:80], make)
         s.commit()
-        _start_sending(s, UUID(result["id"]))
+        _start(s, UUID(result["id"]))
     for x in news:  # empty after a double click
         _tell(x)
     return {k: result.get(k, "" if k == "next" else False) for k in ("token", "emailed", "late", "pending", "next")}
@@ -649,6 +660,7 @@ def new_times(token: str, request: Request, first: date | None = None, days: Day
     rate_limit("booking-view", client_ip(request), 120, 60)
     with system_session() as s:
         a, c, _, x = _public(s, token)
+        outside.refresh_busy(a.business_id, 60)
         return _free(s, c, scheduling.rules(c, x, _length(a)), first, days, a.id)
 
 
@@ -664,6 +676,8 @@ def reply(token: str, data: Reply, request: Request):
     news = None
     with system_session() as s:
         a, c, biz, x = _public(s, token)
+        if data.action == "new_time":
+            outside.refresh_busy(biz.id, 10)
         ledger.lock_business(s, biz.id)
         s.refresh(a)
         if biz.status != "active":
@@ -697,6 +711,6 @@ def reply(token: str, data: Reply, request: Request):
                 a.requested_start = data.start
                 news = scheduling.news(biz, c, a, "A client asks for a new time")
         s.commit()
-        _start_sending(s, a.id)
+        _start(s, a.id)
     _tell(news)
     return {"ok": True}

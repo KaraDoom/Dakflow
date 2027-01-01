@@ -5,7 +5,7 @@ import { useState } from "react";
 import { NO_HOURS, WeekField } from "@/components/hours";
 import { type Question, QuestionsEditor, readyQuestions } from "@/components/questions";
 import { RemindersField } from "@/components/reminders";
-import { type Way, WAYS } from "@/components/ways";
+import { MAKERS, type Way, WAYS } from "@/components/ways";
 import { Button, ErrorNote, Field } from "@/components/ui";
 import { api, useAction } from "@/lib/api";
 import { length, span, symbol } from "@/lib/format";
@@ -38,7 +38,10 @@ export function TypeForm({ d, start }: { d: any; start?: any }) {
       <ul className="ways">{Object.entries(WAYS).map(([kind, w]) => <li key={kind}><label className="check"><input type="checkbox" checked={!!way(kind)} onChange={(e) => set({ ways: e.target.checked ? [...f.ways, kind === "phone" ? { kind, caller: "us" } : { kind }] : f.ways.filter((x: Way) => x.kind !== kind) })} /><span>{w.name}</span></label>
         {kind === "phone" && phone && <div className="nest"><Field label="Who calls?"><select value={phone.caller ?? "us"} onChange={(e) => setWay(kind, { caller: e.target.value })}><option value="us">We call the client, who must give a number</option><option value="client">The client calls us</option></select></Field>
           {phone.caller === "client" && <Field label="Number to call" optional={!!d.business.phone} help={d.business.phone ? `Without one: ${d.business.phone}` : undefined}><input type="tel" value={phone.phone ?? ""} maxLength={30} onChange={(e) => setWay(kind, { phone: e.target.value })} /></Field>}</div>}
-        {kind === "video" && video && <div className="nest"><Field label="Link to your video room" optional help="From Google Meet, Zoom, Teams or another app. Only clients with a booking see it. Without one, you send the link later."><input type="url" inputMode="url" placeholder="https://" value={video.link ?? ""} onChange={(e) => setWay(kind, { link: e.target.value })} /></Field></div>}
+        {kind === "video" && video && <div className="nest">
+          {(Object.keys(d.makers).length > 0 || video.make) ? <Field label="Video link" error={wrong("ways")}><select value={video.make ?? ""} onChange={(e) => setWay(kind, { make: e.target.value, link: "" })}><option value="">My own link</option>{Object.keys(MAKERS).filter((m) => d.makers.includes(m) || m === video.make).map((m) => <option key={m} value={m}>A new {MAKERS[m]} link for each meeting</option>)}</select></Field>
+            : d.can_connect && <p className="help">To get a new link for each meeting, connect Google, Outlook or Zoom under <Link href="/app/appointments/settings/connections">Calendar and video</Link>.</p>}
+          {!video.make && <Field label="Link to your video room" optional help="From Google Meet, Zoom, Teams or another app. Only clients with a booking see it. Without one, you send the link later."><input type="url" inputMode="url" placeholder="https://" value={video.link ?? ""} onChange={(e) => setWay(kind, { link: e.target.value })} /></Field>}</div>}
         {kind === "in_person" && place && <div className="nest"><Field label="Address" optional={!!d.business.address} help={d.business.address ? "Without one, your address from Settings." : undefined}><textarea rows={2} maxLength={300} value={place.address ?? ""} onChange={(e) => setWay(kind, { address: e.target.value })} /></Field></div>}
         {kind === "client_place" && way(kind) && <p className="nest help">The client gives the address when booking.</p>}</li>)}</ul></fieldset>
     <Field label="Description" optional help="What the meeting is about, and what to bring."><textarea {...on("description")} rows={3} maxLength={1000} /></Field>
