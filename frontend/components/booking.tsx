@@ -27,7 +27,7 @@ export function Booking({ d, zones, type, proposal = "", inside }: { d: any; zon
     ? <div className="stack types"><header className="host">{face}<h1 className="big">{title}</h1>{d.intro && <p className="lead lines">{d.intro}</p>}{about}</header>
       {closed || <ul className="type-list">{d.services.map((s: any) => <li key={s.id}><Link className="type" href={`${base}/${d.slug}/${s.slug}${query}`}>
         <span className="type__name">{s.name}</span>{s.description && <span className="type__text">{s.description}</span>}
-        <span className="type__facts"><span>{length(s.minutes)}</span><span>{s.ways.map((w: any) => wayName(w.kind)).join(" or ")}</span>{s.price && <span>{cost(s)}</span>}</span></Link></li>)}</ul>}
+        <span className="type__facts"><span>{length(s.minutes)}</span><span>{s.ways.map((w: any) => wayName(w.kind)).join(" or ").replace(/ or ./g, (x: string) => x.toLowerCase())}</span>{s.price && <span>{cost(s)}</span>}</span></Link></li>)}</ul>}
       {contact()}</div>
     : <One d={d} s={only} zones={zones} proposal={proposal} inside={inside} back={type && d.listed > 1 ? `${base}/${d.slug}${query}` : ""} title={title} face={face} about={about} contact={contact} />}</div>;
 }

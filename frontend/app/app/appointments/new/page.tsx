@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Addresses, people, queuedText } from "@/components/addresses";
 import { guestList, GuestsField, usesText } from "@/components/appointments";
 import { AccountField, type Accounts, Copy, useAccounts } from "@/components/send";
@@ -51,12 +51,11 @@ function Form({ calendar, types }: { calendar: any; types: any[] }) {
 function Invite({ calendar, types }: { calendar: any; types: any[] }) {
   const accounts: Accounts = useAccounts(calendar.smtp_account_id ?? ""), { busy, error, run, clear } = useAction(), [key, renew] = useKey();
   const [id, setId] = useState(types[0].id), [emails, setEmails] = useState(""), [message, setMessage] = useState(""), [done, setDone] = useState(""), n = people(emails), type = types.find((t) => t.id === id);
-  useEffect(() => setDone(""), [emails, id]);
   if (!calendar.enabled) return <Note kind="warn"><span>Open online booking first, so that clients can choose a time.</span><Link className="btn" href="/app/appointments/settings/online">Booking page</Link></Note>;
   return <form className="form" noValidate onChange={() => error && clear()} onSubmit={(e) => { e.preventDefault(); run(async () => {
-    const r = await api("POST", `/services/${id}/invite`, { key, emails, message, smtp_account_id: accounts.chosen }); renew(); setEmails(""); setTimeout(() => setDone(queuedText(r))); }); }}>
+    const r = await api("POST", `/services/${id}/invite`, { key, emails, message, smtp_account_id: accounts.chosen }); renew(); setEmails(""); setDone(queuedText(r)); }); }}>
     {typeField(types, id, setId)}
-    <Addresses label="Clients’ email addresses" value={emails} onChange={setEmails} error={error?.field === "emails" ? error.message : undefined} />
+    <Addresses label="Clients’ email addresses" value={emails} onChange={(v) => { setEmails(v); setDone(""); }} error={error?.field === "emails" ? error.message : undefined} />
     <Field label="Message" optional><textarea value={message} rows={3} maxLength={2000} onChange={(e) => setMessage(e.target.value)} /></Field>
     <AccountField from={accounts} emails={n || 1} />
     {error?.field !== "emails" && <ErrorNote error={error} />}{done && <Note kind="ok"><span>{done}</span></Note>}
