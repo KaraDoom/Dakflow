@@ -1,12 +1,13 @@
 "use client";
-import { useParams } from "next/navigation";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { NEW_PAYMENT, PaymentFields, paymentBody } from "@/components/payment";
 import { PaymentTable } from "@/components/payments";
 import { Meter } from "@/components/usage";
-import { Button, Confirm, Empty, ErrorNote, Field, Head, Load, Note, Status, Table } from "@/components/ui";
+import { Button, Confirm, Empty, ErrorNote, Field, Head, Load, Note, Status } from "@/components/ui";
 import { api, useAction, useApi, useKey } from "@/lib/api";
-import { count, date } from "@/lib/format";
+import { count, date, dateTime } from "@/lib/format";
 
 export default function Customer() {
   const { id } = useParams<{ id: string }>(), from = useApi(`/admin/customers/${id}`);
@@ -15,10 +16,11 @@ export default function Customer() {
 
 function Details({ d, reload }: { d: any; reload: () => Promise<void> }) {
   const [limit, setLimit] = useState(String(d.fixed_limit ?? "")), [pay, setPay] = useState<any>(null), [key, renew] = useKey(), [done, setDone] = useState("");
-  const act = useAction(), paying = useAction();
+  const act = useAction(), paying = useAction(), router = useRouter();
+  const open = (path = "/app") => act.run(async () => { await api("POST", `/admin/customers/${d.id}/open`); router.push(path); });
   const change = (body: any, message: string) => act.run(async () => { await api("PUT", `/admin/customers/${d.id}`, body); setDone(message); await reload(); });
   return <>
-    <Head title={d.name} sub={d.login_email} back={["/admin/customers", "Back to customers"]}><Status of={d.status} /></Head>
+    <Head title={d.name} sub={d.login_email} back={["/admin/customers", "Back to customers"]}><Status of={d.status} /><Link className="btn" href={`/admin/email?to=${encodeURIComponent(d.login_email)}`}>Write email</Link><Button main busy={act.busy} onClick={() => open()}>Open their account</Button></Head>
     <ErrorNote error={act.error} />{done && <Note kind="ok"><span>{done}</span></Note>}
     <div className="split">
       <div className="stack">
@@ -31,15 +33,18 @@ function Details({ d, reload }: { d: any; reload: () => Promise<void> }) {
           <div className="row"><Button main type="submit" busy={paying.busy}>Record payment</Button><Button onClick={() => setPay(null)}>Go back</Button></div></form>
           : <div><Button onClick={() => { setDone(""); setPay({ ...NEW_PAYMENT }); }}>Record a payment</Button></div>}
         <PaymentTable rows={d.payments} />
-        <h2>Email accounts</h2>
-        {d.accounts.length ? <Table caption="Email accounts" rows={d.accounts} columns={[
-          { label: "Address", main: true, cell: (r: any) => <>{r.from_email}<span className="sub">{r.host}</span></> }, { label: "State", cell: (r: any) => <Status of={r.status} /> },
-          { label: "SPF", cell: (r: any) => <Status of={r.spf} /> }, { label: "DKIM", cell: (r: any) => <Status of={r.dkim} /> }, { label: "DMARC", cell: (r: any) => <Status of={r.dmarc} /> },
-          { label: "A day", right: true, cell: (r: any) => <span className="fig">{count(r.today_limit)}</span> }]} />
-          : <Empty title="None connected yet" />}
+        <div className="row row--between"><h2>Email accounts (SMTP)</h2><Button busy={act.busy} onClick={() => open("/app/email-accounts/new")}>Connect account</Button></div>
+        {d.accounts.length ? d.accounts.map((a: any) => <Account key={a.id} a={a} busy={act.busy} open={open} />) : <Empty title="None connected yet" />}
       </div>
       <div className="stack">
         <h2>Usage</h2><Meter usage={d.usage} />
+        <h2>Features</h2>
+        <ul className="steps">{FEATURES.map(([k, name]) => <li key={k}><span>{name}<span className="sub">{d.features[k] ? "On" : "Off"}</span></span>
+          {d.features[k] ? <Confirm danger busy={act.busy} label="Turn off" question={`They cannot use ${name.toLowerCase()}. Nothing is deleted.`} yes="Turn off" onYes={() => change({ features: { [k]: false } }, `${name} turned off.`)} />
+            : <Button busy={act.busy} onClick={() => change({ features: { [k]: true } }, `${name} turned on.`)}>Turn on</Button>}</li>)}
+          <li><span className="wrap">Online booking<span className="sub">{d.booking.open ? <a href={d.booking.url} target="_blank" rel="noreferrer">Open to clients</a> : `Closed. ${WHY[d.booking.missing[0]]}`}</span></span>
+            {d.booking.missing[0] === "keys" ? <Link className="btn" href="/admin/set-up">Set it up</Link> : ["service", "customer"].includes(d.booking.missing[0]) || d.booking.open ? <Button busy={act.busy} onClick={() => open("/app/appointments/settings")}>Booking settings</Button>
+              : d.booking.missing[0] === "taken_down" && <Link className="btn" href="/admin/abuse">Abuse reports</Link>}</li></ul>
         <h2>Daily sending limit</h2>
         <form className="stack" onSubmit={(e) => { e.preventDefault(); change({ daily_limit: limit === "" ? null : Number(limit) }, "Daily limit saved."); }}>
           <Field label="Emails a day" help={`Leave empty for automatic: the limit grows while few emails bounce. Now ${count(d.daily_limit)} a day, ${count(d.sent_today)} sent today.${d.needed_per_day > d.daily_limit ? ` This plan needs about ${d.needed_per_day} a day to use every email.` : ""}`}><input inputMode="numeric" placeholder="Automatic" value={limit} onChange={(e) => setLimit(e.target.value)} /></Field>
@@ -51,4 +56,23 @@ function Details({ d, reload }: { d: any; reload: () => Promise<void> }) {
             : <Button busy={act.busy} onClick={() => change({ status: "active" }, "The account is active again.")}>Make active again</Button>}</div>
       </div>
     </div></>;
+}
+
+const FEATURES: [string, string][] = [["proposals", "Proposals"], ["invoices", "Invoices"], ["appointments", "Appointments"], ["invitations", "Invitations"]];
+const WHY: Record<string, string> = { keys: "The Cloudflare keys are missing in Set-up.", off: "Appointments are turned off.", suspended: "The account is suspended.", taken_down: "You took the page down.",
+  service: "They have not added a service.", customer: "It is not switched on in their booking settings." };
+const SECURITY: Record<string, string> = { ssl: "SSL", starttls: "STARTTLS", none: "none" };
+
+/** Everything about one connected address, except its passwords. */
+function Account({ a, busy, open }: { a: any; busy: boolean; open: (path: string) => void }) {
+  return <section className="section">
+    <div className="row row--between"><div><h3>{a.label}</h3><p className="muted wrap">{a.from_name}, {a.from_email}</p></div><Status of={a.status} /></div>
+    {a.status === "failed" && <Note kind="error"><span className="wrap">{a.status_detail}</span></Note>}
+    {a.paused_until && <Note kind="warn"><span>Paused: {a.pause_reason}. Starts again {dateTime(a.paused_until)}.</span></Note>}
+    <dl className="facts">{([["Server", a.host], ["Port", a.port], ["Security", SECURITY[a.security]], ["Username", a.username || "None"], ["Provider’s daily limit", count(a.daily_limit)],
+      ["Sent today", `${count(a.sent_today)} of ${count(a.today_limit)}`], ["Waiting", count(a.waiting)], ["SPF", <Status of={a.spf} />], ["DKIM", <Status of={a.dkim} />], ["DMARC", <Status of={a.dmarc} />],
+      ["Bounce inbox", a.imap_host ? `${a.imap_host}, port ${a.imap_port}` : "Not connected"], ["Last tested", a.tested_at ? dateTime(a.tested_at) : "Never"]] as [string, React.ReactNode][]).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+    {a.imap_status === "failed" && <Note kind="error"><span className="wrap">The bounce inbox could not be opened: {a.imap_detail}</span></Note>}
+    <div className="row"><Button busy={busy} onClick={() => open(`/app/email-accounts/${a.id}`)}>Change</Button><Button busy={busy} onClick={() => open("/app/email-accounts")}>Test or remove</Button></div>
+  </section>;
 }

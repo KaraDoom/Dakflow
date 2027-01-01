@@ -20,7 +20,7 @@ for (const list of ["proposals", "invoices", "appointments", "invitations", "ema
   if (!first) throw new Error(`no link in the list of ${list}`); await go(me, first); if (list === "invitations") { await go(me, `${first}/edit`); await go(me, `${first}/guests`); }
   if (list !== "email-accounts") { await go(me, `/app/${list}/new`); if (list !== "invitations") await go(me, `/app/${list}/upload`); }
 }
-for (const path of ["", "/applications", "/customers", "/customers/new", "/payments", "/sending", "/abuse", "/activity", "/company"]) await go(admin, `/admin${path}`);
+for (const path of ["", "/applications", "/customers", "/customers/new", "/payments", "/sending", "/abuse", "/activity", "/company", "/set-up", "/email"]) await go(admin, `/admin${path}`);
 check(true, `${seen} signed-in screens open`);
 
 // The template is real: it can be downloaded, filled in and read back

@@ -105,10 +105,26 @@ Clivoy sends one email from each connected address to this inbox, and reads ther
 **Without it, every customer stays at 10 emails a day.** The admin home page warns you while it is missing.
 
 1. Create a new Gmail address. Turn on two-step verification, then create an [app password](https://myaccount.google.com/apppasswords).
-2. In `.env`, set `CHECK_INBOX_EMAIL` to the address and `CHECK_INBOX_PASSWORD` to the app password. Leave the other `CHECK_INBOX` lines as they are.
-3. Run `docker compose up -d`.
+2. In the admin panel, open **Set-up**, fill in **Check inbox** and press **Save and test**.
+
+Or set `CHECK_INBOX_EMAIL` and `CHECK_INBOX_PASSWORD` in `.env` and run `docker compose up -d`.
 
 The test copy on your computer skips these checks, because its test mail server cannot do them.
+
+### Set-up in the admin panel
+
+**Set-up** holds Clivoy's own email, the two Cloudflare Turnstile keys that open online booking, and the check inbox. Each part is tested before it
+is saved, works at once, and is stored encrypted. What you save there wins over `.env`. **Use the .env file again** goes back.
+
+### What the super admin can do for a customer
+
+On the customer's page:
+
+- See each email account: server, port, security, username, state, limits and errors. Passwords are never shown.
+- Turn proposals, invoices, appointments and invitations on or off. Off means that the customer cannot create, change or send them. Records, pages that clients already have, and emails that already wait stay as they are. The booking page closes when appointments are off.
+- **Open their account** to work in it as the customer does: change or test the email account, switch on booking, or send an invoice. It ends after 2 hours, or with **Back to admin**. Each opening is in the activity log.
+
+**Write email** sends one email from Clivoy's own address. It is not counted in any customer's plan.
 
 ### Looking after it
 
@@ -196,7 +212,7 @@ cd backend && python -m venv .venv && . .venv/bin/activate && pip install -r req
 Browser tests need Playwright and a fresh test copy (part 2, with the admin's password link still unused):
 
 ```
-SMTP_HOST=mailpit node e2e/phase1.mjs && SMTP_HOST=mailpit node e2e/phase2.mjs && node e2e/proposals.mjs && node e2e/tax.mjs && SMTP_HOST=mailpit node e2e/timezones.mjs && node e2e/screens.mjs
+SMTP_HOST=mailpit node e2e/phase1.mjs && SMTP_HOST=mailpit node e2e/phase2.mjs && node e2e/proposals.mjs && node e2e/tax.mjs && SMTP_HOST=mailpit node e2e/timezones.mjs && SMTP_HOST=mailpit node e2e/admin.mjs && node e2e/screens.mjs
 ```
 
 `e2e/website.mjs` checks the website without the app: `cd frontend && VERCEL=1 npm run build && VERCEL=1 npx next start -p 3100`, then `node e2e/website.mjs`.

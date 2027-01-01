@@ -26,6 +26,7 @@ from .db import system_session
 from .errors import Problem
 from .models import Business, Control, SmtpAccount
 from .net import PinnedIMAP
+from .services import live
 from .timeutil import now
 
 log = logging.getLogger(__name__)
@@ -220,7 +221,7 @@ def dns_fixes(address: str, host: str, states: dict, signed_by: str = "") -> lis
 # --- The check email ----------------------------------------------------------------------
 
 def send_check(server: smtplib.SMTP, account: SmtpAccount, token: str) -> bool:
-    inbox = settings().check_inbox_email
+    inbox = live().check_inbox_email
     m = EmailMessage()
     m["From"] = formataddr((account.from_name, account.from_email))
     m["To"], m["Subject"] = inbox, f"Clivoy domain check {token}"
@@ -236,7 +237,7 @@ def start_check(server: smtplib.SMTP, a: SmtpAccount, token: str) -> None:
         a.spf = a.dkim = a.dmarc = "pass"
         a.checked_at = now()
         return
-    if not settings().check_inbox_ready:
+    if not live().check_inbox_ready:
         a.check_problem = "no inbox"
         return
     a.check_sent_at = now()
@@ -247,7 +248,7 @@ def start_check(server: smtplib.SMTP, a: SmtpAccount, token: str) -> None:
 
 def due_checks() -> list[UUID]:
     """Failing addresses are checked again each day, passing ones each week."""
-    if not settings().check_inbox_ready or not settings().sender_checks:
+    if not live().check_inbox_ready or not settings().sender_checks:
         return []
     failing = or_(*(getattr(SmtpAccount, c) != "pass" for c in CHECKS))
     with system_session() as s:
@@ -319,7 +320,7 @@ def _find(box, folders: list[str], token: str) -> bytes | None:
 
 
 def read_checks() -> None:
-    c = settings()
+    c = live()
     with system_session() as s:
         waiting = s.execute(select(SmtpAccount.id, SmtpAccount.check_token, SmtpAccount.from_email, SmtpAccount.check_sent_at)
                             .where(SmtpAccount.check_waiting)).all()

@@ -28,6 +28,7 @@ function Row({ a, reload }: { a: any; reload: () => void }) {
         <Button busy={busy} onClick={() => save(done ? "new" : a.status)}>Save notes</Button>
         {!done && a.status !== "contacted" && <Button busy={busy} onClick={() => save("contacted")}>Mark contacted</Button>}
         {!done && a.status !== "rejected" && <Button danger busy={busy} onClick={() => save("rejected")}>Reject</Button>}
+        <Link className="btn" href={`/admin/email?to=${encodeURIComponent(a.email)}`}>Write email</Link>
         {done && <Link className="btn" href={`/admin/customers/${a.business_id}`}>Open customer</Link>}</div></div>
   </section>;
 }

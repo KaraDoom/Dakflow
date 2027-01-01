@@ -19,6 +19,10 @@ from ..timeutil import now
 log = logging.getLogger(__name__)
 SESSION_LIFE = timedelta(days=7)
 ADMIN_SESSION_LIFE = timedelta(hours=12)
+OPENED_LIFE = timedelta(hours=2)  # the admin in a customer's account
+# Features the admin can turn off for a business, and the first part of their addresses.
+FEATURES = {"proposals": ("proposals",), "invoices": ("invoices", "csv"),
+            "appointments": ("appointments", "calendar", "services", "blocked-dates"), "invitations": ("invitations",)}
 
 
 @lru_cache
@@ -52,10 +56,11 @@ def start_task(task, *args) -> bool:
 
 
 def open_login(response: Response, s, *, user_id=None, admin_id=None) -> None:
+    """With both ids, it is the admin who opened a customer's account."""
     token = new_token()
-    life = ADMIN_SESSION_LIFE if admin_id else SESSION_LIFE
+    life = OPENED_LIFE if admin_id and user_id else ADMIN_SESSION_LIFE if admin_id else SESSION_LIFE
     s.add(LoginSession(token_hash=hash_token(token), user_id=user_id, admin_id=admin_id, expires_at=now() + life))
-    response.set_cookie("df_admin" if admin_id else "df_session", token, max_age=int(life.total_seconds()),
+    response.set_cookie("df_session" if user_id else "df_admin", token, max_age=int(life.total_seconds()),
                         httponly=True, secure=settings().production, samesite="lax", path="/api")
 
 
@@ -75,22 +80,27 @@ def current_business(request: Request, df_session: Annotated[str | None, Cookie(
     if not row.user_id:
         raise Problem("Please sign in.", 401)
     with system_session() as s:
-        business_id, status = s.execute(select(Business.id, Business.status).join(User, User.business_id == Business.id)
+        business_id, status, off = s.execute(select(Business.id, Business.status, Business.features_off).join(User, User.business_id == Business.id)
                                         .where(User.id == row.user_id)).one()
     if status != "active" and request.method != "GET":
         raise Problem("Your account is suspended. You can view your records, but not make changes.", 403)
+    part = request.url.path.removeprefix("/api/").split("/")[0]
+    if request.method != "GET" and any(part in FEATURES[f] for f in off):
+        raise Problem("This is turned off for your account. Contact us.", 403)
+    request.state.by_admin = row.admin_id is not None
     return business_id
 
 
-def tenant_db(business_id: Annotated[UUID, Depends(current_business)]):
+def tenant_db(request: Request, business_id: Annotated[UUID, Depends(current_business)]):
     with new_session("tenant", business_id) as s:
+        s.info["by_admin"] = request.state.by_admin
         yield s
 
 
 def admin_login(df_admin: Annotated[str | None, Cookie()] = None) -> LoginSession:
     """Password accepted, second step maybe not done yet."""
     row = _login(df_admin)
-    if not row.admin_id:
+    if not row.admin_id or row.user_id:
         raise Problem("Please sign in.", 401)
     return row
 
@@ -106,6 +116,7 @@ def admin_db(_: Annotated[UUID, Depends(full_admin)]):
         yield s
 
 
+AdminId = Annotated[UUID, Depends(full_admin)]
 BusinessId = Annotated[UUID, Depends(current_business)]
 TenantDb = Annotated[Any, Depends(tenant_db)]
 AdminDb = Annotated[Any, Depends(admin_db)]

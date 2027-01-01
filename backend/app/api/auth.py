@@ -75,12 +75,13 @@ def login(data: Login, request: Request, response: Response):
 
 
 @router.get("/me")
-def me(business_id: BusinessId):
+def me(request: Request, business_id: BusinessId):
     with system_session() as s:
-        name, status, zone, email = s.execute(select(Business.name, Business.status, Business.timezone, User.email)
+        name, status, zone, off, email = s.execute(select(Business.name, Business.status, Business.timezone, Business.features_off, User.email)
                                         .join(User, User.business_id == Business.id)
                                         .where(Business.id == business_id)).one()
-        return {"business": name, "status": status, "email": email, "timezone": zone, "test_mail": settings().allow_private_smtp}
+        return {"business": name, "status": status, "email": email, "timezone": zone, "test_mail": settings().allow_private_smtp,
+                "features_off": off, "opened_by_admin": business_id if request.state.by_admin else None}
 
 
 @router.post("/auth/logout")
@@ -89,6 +90,9 @@ def logout(response: Response, df_session: Annotated[str | None, Cookie()] = Non
     token = df_admin if admin else df_session
     if token:
         with system_session() as s:
+            row = s.get(LoginSession, hash_token(token))
+            if row and admin and row.admin_id:  # also leaves every customer's account that the admin opened
+                s.execute(delete(LoginSession).where(LoginSession.admin_id == row.admin_id, LoginSession.user_id.is_not(None)))
             s.execute(delete(LoginSession).where(LoginSession.token_hash == hash_token(token)))
             s.commit()
     response.delete_cookie("df_admin" if admin else "df_session", path="/api")

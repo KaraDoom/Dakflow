@@ -52,6 +52,7 @@ class Business(Base):
     email_shows_tax: Mapped[bool] = mapped_column(default=False)
     timezone: Mapped[str] = mapped_column(default="Asia/Kolkata", server_default="Asia/Kolkata")
     status: Mapped[str] = mapped_column(String(20), default="active")
+    features_off: Mapped[list] = mapped_column(default=list, server_default="[]")  # set by the admin, see FEATURES in common.py
     daily_limit: Mapped[int | None]  # set by the admin; empty means automatic, see pace.py
     created_at: Mapped[datetime] = now_col()
     __table_args__ = (
@@ -653,6 +654,16 @@ class CompanyDetails(Base):
     __table_args__ = (CheckConstraint("id = 1"),)
 
 
+class ServiceSettings(Base):
+    """What the admin set up in the admin panel, encrypted. See services.py."""
+    __tablename__ = "service_settings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    values_enc: Mapped[str] = mapped_column(default="", server_default="")
+    mail_problem: Mapped[str] = mapped_column(default="", server_default="")  # why Clivoy's own last email failed
+    mail_problem_at: Mapped[datetime | None]
+    __table_args__ = (CheckConstraint("id = 1"),)
+
+
 class Activity(Base):
     __tablename__ = "activity"
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -674,4 +685,5 @@ TENANT_TABLES = {
     "proposals": "business_id", "proposal_versions": "business_id", "proposal_pages": "business_id",
 }
 # Tables a customer session must never read.
-SYSTEM_TABLES = ["users", "admins", "auth_tokens", "sessions", "applications", "abuse_reports", "activity", "company_details"]
+SYSTEM_TABLES = ["users", "admins", "auth_tokens", "sessions", "applications", "abuse_reports", "activity", "company_details",
+                 "service_settings"]

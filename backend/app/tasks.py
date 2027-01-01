@@ -94,5 +94,5 @@ def warnings():
 # Safe to retry: these are our own notices, not customers' emails, and are never counted.
 @celery.task(autoretry_for=(OSError,), retry_backoff=60, max_retries=5)
 def system_email(to: str, subject: str, body: str):
-    from .sysmail import deliver
-    deliver(to, subject, body)
+    from .services import send_own
+    send_own(to, subject, body)

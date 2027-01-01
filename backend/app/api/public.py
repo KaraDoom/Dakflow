@@ -15,6 +15,7 @@ from ..models import (AbuseReport, Application, Appointment, Business, Calendar,
 from ..render import pdf_name, qr_data_uri, upi_url
 from ..security import unsign
 from ..sender import suppress
+from ..services import live
 from ..tasks import system_email
 from .common import client_ip, rate_limit, start_task
 
@@ -53,7 +54,7 @@ def apply(data: ApplicationIn, request: Request):
         s.add(Application(**values))
         activity.record(s, "visitor", "Application received", data.business_name)
         s.commit()
-    start_task(system_email, settings().admin_notify_email, f"New application: {data.business_name}",
+    start_task(system_email, live().admin_notify_email, f"New application: {data.business_name}",
                f"Business: {data.business_name}\nContact: {data.contact_name}\nEmail: {data.email}\n"
                f"Phone: {data.phone}\nCity: {data.city}\nRegistered for tax: {'yes' if data.gst_registered else 'no'}\n"
                f"Plan: {chosen['name'] if chosen else 'not chosen'}\n\nReview it: {settings().public_url}/admin/applications\n")
@@ -151,6 +152,6 @@ def abuse(data: AbuseIn, request: Request):
                           target_id=inspect(target).identity[0] if target else None, business_id=business_id))
         activity.record(s, "visitor", "Abuse reported", data.reason, business_id)
         s.commit()
-    start_task(system_email, settings().admin_notify_email, "New abuse report",
+    start_task(system_email, live().admin_notify_email, "New abuse report",
                f"Reason: {data.reason}\nPage: {url}\n\nReview it: {settings().public_url}/admin/abuse\n")
     return {"ok": True}

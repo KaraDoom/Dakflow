@@ -289,12 +289,12 @@ def test_the_website_has_the_same_plans_as_the_app():
 
 def test_the_server_can_test_its_own_email(monkeypatch, capsys):
     sent = []
-    monkeypatch.setattr(cli, "deliver", lambda to, *_: sent.append(to))
+    monkeypatch.setattr(cli, "send_own", lambda to, *_: sent.append(to))
     assert cli.main(["test-email", "me@example.com"]) == 0 and sent == ["me@example.com"]
 
     def refuse(*_):
         raise smtplib.SMTPAuthenticationError(535, b"Wrong password")
-    monkeypatch.setattr(cli, "deliver", refuse)
+    monkeypatch.setattr(cli, "send_own", refuse)
     assert cli.main(["test-email", "me@example.com"]) == 1
     assert "Wrong password" in capsys.readouterr().out
 
