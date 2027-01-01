@@ -25,7 +25,7 @@ const link = await me.locator('a[href*="/b/"]').first().getAttribute("href");
 
 // A visitor books on a phone
 const phone = await open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-await phone.goto(link); await phone.locator(".slot input[type=radio][value]").nth(1).waitFor({ state: "attached" });
+await phone.goto(link); await phone.locator(".slot input[type=radio][value]").first().waitFor({ state: "attached" });
 await phone.locator(".day:not([disabled])").nth(2).click(); await shot(phone, "booking-phone");
 await phone.locator(".slots").last().getByText("11:00 am", { exact: true }).click();
 await phone.getByRole("button", { name: "Book this time" }).click(); await phone.getByText("Client name is empty.").first().waitFor();
