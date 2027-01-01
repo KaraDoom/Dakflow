@@ -1,5 +1,6 @@
 import Link from "@/components/link";
 import { Logo } from "@/components/logo";
+import { company, phoneLink } from "@/lib/company";
 
 export default function SiteLayout({ children }: { children: React.ReactNode }) {
   return <>
@@ -9,7 +10,8 @@ export default function SiteLayout({ children }: { children: React.ReactNode }) 
     </div></header>
     {children}
     <footer className="foot"><div className="container foot__in">
-      <p className="brand"><Logo /></p>
+      <div><p className="brand"><Logo /></p>
+        {(company.email || company.phone) && <p className="small foot__reach">{company.email && <a href={`mailto:${company.email}`}>{company.email}</a>}{company.phone && <a href={phoneLink}>{company.phone}</a>}</p>}</div>
       <nav aria-label="More"><Link href="/apply">Apply</Link><Link href="/contact">Contact</Link><Link href="/terms">Terms</Link><Link href="/privacy">Privacy</Link><Link href="/refunds">Refunds</Link><Link href="/report">Report abuse</Link></nav>
     </div></footer>
   </>;

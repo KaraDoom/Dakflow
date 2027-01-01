@@ -44,12 +44,6 @@ class Settings(BaseSettings):
     turnstile_site_key: str = ""
     turnstile_secret_key: str = ""
 
-    # Shown on the public pages.
-    legal_name: str = ""
-    legal_address: str = ""
-    support_email: str = ""
-    support_phone: str = ""
-
     # Only for local testing with Mailpit. Refused in production.
     allow_private_smtp: bool = False
 

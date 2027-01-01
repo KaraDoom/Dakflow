@@ -23,9 +23,7 @@ router = APIRouter(prefix="/public")
 
 @router.get("/site")
 def site():
-    c = settings()
-    return {"legal_name": c.legal_name, "legal_address": c.legal_address, "support_email": c.support_email,
-            "support_phone": c.support_phone, "plans": plans()}
+    return {"plans": plans()}
 
 
 class ApplicationIn(BaseModel):

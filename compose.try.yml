@@ -16,7 +16,6 @@ x-api: &api
     ENCRYPTION_KEYS: dHJ5LWRha2Zsb3ctb24teW91ci1vd24tY29tcHV0ZXI=
     DATABASE_URL: postgresql+psycopg://clivoy_app:try@db:5432/clivoy
     REDIS_URL: redis://redis:6379/0
-    SUPPORT_EMAIL: support@example.com
   depends_on:
     migrate: { condition: service_completed_successfully }
     redis: { condition: service_healthy }

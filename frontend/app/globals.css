@@ -197,6 +197,7 @@ textarea.input { min-height: 88px; resize: vertical; line-height: 1.5; }
 .foot { border-top: 1px solid var(--color-rule); padding-block: var(--space-xl); }
 .foot__in { display: flex; flex-wrap: wrap; gap: var(--space-md) var(--space-xl); justify-content: space-between; }
 .foot nav { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); }
+.foot__reach { display: flex; flex-wrap: wrap; gap: 0 var(--space-md); }
 .foot a { display: inline-flex; align-items: center; min-height: 32px; }
 
 @media (min-width: 60.01rem) {
