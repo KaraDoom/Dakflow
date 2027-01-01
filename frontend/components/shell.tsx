@@ -1,6 +1,7 @@
 "use client";
 import { ChevronsLeft, LogOut, Menu, X, type LucideIcon } from "lucide-react";
 import Link from "@/components/link";
+import { Logo } from "@/components/logo";
 import { usePathname } from "next/navigation";
 import { ReactNode, Suspense, useEffect, useRef, useState } from "react";
 
@@ -31,12 +32,12 @@ export function Shell({ links, more = [], home, name, onOut, children }: { links
   return <div className="shell">
     <header className="bar noprint">
       <button ref={button} type="button" className="icon" aria-label="Open menu" aria-expanded={open} aria-controls="nav" onClick={() => setOpen(true)}><Menu /></button>
-      <Link className="brand" href={home}>{name}</Link>
+      <Link className="brand" href={home}><Logo name={name} /></Link>
     </header>
     {open && <div className="shade" onClick={hide} />}
     <aside id="nav" className="side noprint" data-open={open}>
       <div className="side__top">
-        <Link className="brand" href={home} aria-label={`${name}, home`}>{name}</Link>
+        <Link className="brand" href={home} aria-label={`${name}, home`}><Logo name={name} /></Link>
         <button type="button" className="icon side__shrink" aria-label={small ? "Open sidebar" : "Close sidebar"} title={small ? "Open sidebar" : "Close sidebar"} aria-expanded={!small} aria-controls="nav" onClick={shrink}><ChevronsLeft /></button>
         <button ref={close} type="button" className="icon side__close" aria-label="Close menu" onClick={hide}><X /></button>
       </div>

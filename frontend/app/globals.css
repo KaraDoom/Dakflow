@@ -49,6 +49,10 @@ textarea.input { min-height: 88px; resize: vertical; line-height: 1.5; }
 .top { border-bottom: 1px solid var(--color-rule); background: var(--color-paper); }
 .top__in { display: flex; align-items: center; gap: var(--space-lg); min-height: 60px; }
 .brand { font-weight: 700; font-size: var(--text-lg); letter-spacing: -0.02em; text-decoration: none; white-space: nowrap; }
+.brand { display: inline-flex; align-items: center; gap: 9px; }
+.mark { flex: none; }
+.mark__flap { stroke: var(--color-accent-2); }
+.made { display: inline-flex; align-items: center; gap: 5px; vertical-align: -3px; }
 .nav { display: flex; align-items: center; gap: var(--space-2xs); margin-left: auto; }
 .nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--space-sm); border-radius: var(--radius-input); color: var(--color-ink-2); font-weight: 500; text-decoration: none; white-space: nowrap; }
 .nav a:hover { background: var(--color-paper-2); }

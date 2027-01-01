@@ -1,9 +1,10 @@
 import Link from "@/components/link";
+import { Mark } from "@/components/logo";
 
 /** The frame around pages that a customer's clients and guests see. */
 export function PublicFrame({ page, wide, children }: { page: string; wide?: boolean; children: React.ReactNode }) {
   return <><main className="container pub" style={{ maxWidth: wide ? 1040 : 820 }}>{children}</main>
-    <footer className="foot noprint"><div className="container foot__in" style={{ maxWidth: wide ? 1040 : 820 }}><p className="small muted">Made with <Link href="/">Clivoy</Link></p>
+    <footer className="foot noprint"><div className="container foot__in" style={{ maxWidth: wide ? 1040 : 820 }}><p className="small muted">Made with <Link className="made" href="/"><Mark size={16} />Clivoy</Link></p>
       <p className="small"><Link href={`/report?page=${encodeURIComponent(page)}`}>Report abuse</Link></p></div></footer></>;
 }
 export function Gone({ what }: { what: string }) {
