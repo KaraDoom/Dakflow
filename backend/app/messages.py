@@ -23,6 +23,12 @@ def nice_time(moment: datetime, zone: str) -> str:
     return f"{d:%A} {d.day} {d:%B %Y}, {d.hour % 12 or 12}:{d:%M} {'am' if d.hour < 12 else 'pm'} ({zone_label(zone, moment)})"
 
 
+def _length(a: Appointment) -> str:
+    """30 minutes, 1 hour, 2 hours 15 minutes."""
+    hours, minutes = divmod(int((a.ends_at - a.starts_at).total_seconds()) // 60, 60)
+    return " ".join(f"{n} {word}{'' if n == 1 else 's'}" for n, word in ((hours, "hour"), (minutes, "minute")) if n)
+
+
 def appointment_url(a: Appointment) -> str:
     return f"{settings().public_url}/a/{a.public_token}"
 
@@ -78,12 +84,23 @@ def _attach_calendar(m: EmailMessage, ics: str, method: str, name: str) -> None:
                      filename=name, params={"name": name})
 
 
-def calendar_file(a: Appointment, account: SmtpAccount, business: str, cancel: bool) -> str:
-    return _calendar("CANCEL" if cancel else "REQUEST", str(a.id), f"{a.service_name} with {business}", account, [
-        f"DTSTART:{_stamp(a.starts_at)}", f"DTEND:{_stamp(a.ends_at)}", f"SEQUENCE:{a.sequence}",
-        f"STATUS:{'CANCELLED' if cancel else 'CONFIRMED'}",
-        f"ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=FALSE:mailto:{a.client_email}",
-        f"DESCRIPTION:{_ics_text('Confirm, cancel or ask for another time: ' + appointment_url(a))}"])
+def _attach_request(m: EmailMessage, ics: str, method: str) -> None:
+    """A meeting request goes in twice with the same type and method: mail apps with a calendar read the part inside
+    the message, others open the file."""
+    m.add_alternative(ics, subtype="calendar", params={"method": method})
+    m.add_attachment(ics, subtype="calendar", filename="invite.ics", params={"method": method, "name": "invite.ics"})
+
+
+def calendar_file(a: Appointment, account: SmtpAccount, biz: Business, cancel: bool) -> str:
+    """A meeting request between two people, or its cancellation (RFC 5546). The same UID with a higher SEQUENCE
+    moves or removes the event that is already in the client's calendar."""
+    # The client's name is what a visitor typed, so the address stands in its place.
+    guest = f'ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP={"FALSE" if cancel else "TRUE"};CN="{a.client_email}":mailto:{a.client_email}'
+    return _calendar("CANCEL" if cancel else "REQUEST", str(a.id), f"{a.service_name} with {biz.name}", account, [
+        guest, f"DTSTART:{_stamp(a.starts_at)}", f"DTEND:{_stamp(a.ends_at)}", f"CREATED:{_stamp(a.created_at)}",
+        f"LAST-MODIFIED:{_stamp(now())}", f"SEQUENCE:{a.sequence}", f"STATUS:{'CANCELLED' if cancel else 'CONFIRMED'}", "TRANSP:OPAQUE",
+        *([f"LOCATION:{_ics_text(biz.address)}"] if biz.address.strip() else []),
+        f"DESCRIPTION:{_ics_text('This appointment is cancelled.' if cancel else 'To cancel or ask for another time, use the button in our email.')}"])
 
 
 def _message(account: SmtpAccount, send: Send, business: str, subject: str, template: str, **values) -> EmailMessage:
@@ -148,17 +165,23 @@ def _build(s, account: SmtpAccount, send: Send) -> EmailMessage:
 
     a = s.get_one(Appointment, send.appointment_id)
     zone = biz.timezone
-    heading = {"booking": "Your appointment is booked", "change": "Your appointment has a new time",
-               "cancel": "Your appointment is cancelled", "reminder": "Your appointment is coming up",
-               "kept": "Your appointment time stays the same"}[send.kind]
-    body = {"cancel": "", "kept": "The time you asked for is not possible. You can ask for another one on your appointment page."}.get(
-        send.kind, "You can confirm, cancel or ask for another time on your appointment page.")
-    m = _message(account, send, biz.name, f"{heading}: {a.service_name} with {biz.name}", "notice", heading=heading,
-                 lines=[a.service_name, nice_time(a.starts_at, zone), *(_line(x) for x in [biz.address] if x)],
-                 body=body,
-                 url=appointment_url(a), button="Open appointment", contact=biz.email)
+    state = {"booking": "is confirmed", "change": "has a new time", "cancel": "is cancelled", "reminder": "is coming up",
+             "kept": "stays at the same time"}[send.kind]
+    page = "On your appointment page you can tell us that you are coming, cancel, or ask for another time."
+    body = {"booking": f"A calendar invite is attached. Open it to add this to your calendar.\n\n{page}",
+            "change": f"The attached invite moves the event in your calendar.\n\n{page}",
+            "cancel": "The attached update removes the event from your calendar.",
+            "reminder": page,
+            "kept": "The time you asked for is not possible. You can ask for another one on your appointment page."}[send.kind]
+    when = nice_time(a.starts_at, zone)
+    m = _message(account, send, biz.name, f"Your appointment with {biz.name} {state}: {when.partition(' (')[0]}", "notice",
+                 heading=f"Your appointment {state}",
+                 lines=[f"{'This was your' if send.kind == 'cancel' else 'Here are the details of your'} appointment with {biz.name}.",
+                        f"What: {a.service_name}", f"When: {when}", f"Length: {_length(a)}",
+                        *(f"Where: {_line(x)}" for x in [biz.address] if x)],
+                 body=body, url=appointment_url(a), button="Open appointment", contact=biz.email)
     if send.kind not in ("reminder", "kept"):
         cancel = send.kind == "cancel"
         method = "CANCEL" if cancel else "REQUEST"
-        _attach_calendar(m, calendar_file(a, account, biz.name, cancel), method, "appointment.ics")
+        _attach_request(m, calendar_file(a, account, biz, cancel), method)
     return m

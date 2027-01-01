@@ -45,7 +45,7 @@ const book = await me.locator('a[href*="/b/"]').first().getAttribute("href"), vi
 await guest.goto(book); await guest.getByText(/Times on .*\(New York time, GMT-[45]\)/).waitFor(); await guest.locator(".day:not([disabled])").nth(1).click(); await guest.locator(".slots").last().getByText("11:00 am", { exact: true }).click();
 await guest.getByRole("heading", { name: /11:00 am \(New York time, GMT-[45]\)/ }).waitFor(); await shot(guest, "zone-booking-phone");
 await guest.getByLabel("Your name").fill("Oliver"); await guest.getByLabel("Your email").fill(visitor); await press(guest, "Book this time"); await guest.getByRole("heading", { name: "You are booked" }).waitFor();
-check(/11:00 am \(New York time, GMT-[45]\)/.test((await mail(visitor, "Your appointment is booked")).Text), "the booking email names the zone");
+check(/11:00 am \(New York time, GMT-[45]\)/.test((await mail(visitor, "is confirmed")).Text), "the booking email names the zone");
 await guest.getByRole("link", { name: "Open my appointment" }).click(); await guest.getByText(/11:00 am to 12:00 pm \(New York time, GMT-[45]\)/).waitFor(); await shot(guest, "zone-appointment-phone");
 
 // A proposal
