@@ -6,6 +6,7 @@ from email import message_from_bytes, policy
 from email.header import decode_header, make_header
 from email.message import EmailMessage
 from email.utils import formataddr
+from html import unescape
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -14,7 +15,7 @@ from sqlalchemy import update
 from app.bounces import Bounce, apply
 from app.db import system_session
 from app.mime import MAIL
-from app.models import Business
+from app.models import Business, SmtpAccount
 from app.sender import run_account
 from conftest import Tenant
 
@@ -27,6 +28,20 @@ def _check(raw: bytes):
         assert re.fullmatch(rb"<https?://[^<>\s]+>", link[1])
     m = message_from_bytes(raw, policy=policy.default)
     assert not [d for p in m.walk() for d in p.defects]
+    # What the filters of hosting companies refuse: see Namecheap's list of "Jellyfish" error codes.
+    links = {}
+    for p in m.walk():
+        assert p is m or "MIME-Version" not in p
+        if p.is_multipart() or p.get_content_maintype() != "text" and p.get_content_subtype() != "ics":
+            continue
+        data = p.get_payload(decode=True)
+        assert p.get("Content-Transfer-Encoding") != "base64" or not data.isascii()
+        links[p.get_content_type()] = sorted(re.findall(r"https?://[^\s\"<>]+", data.decode()))
+        if p.get_content_subtype() == "html":
+            links["text/html"] = sorted(map(unescape, links["text/html"]))
+        if p.get_content_subtype() == "ics":
+            assert p.get_param("name") == p.get_filename()
+    assert links["text/plain"] == links["text/html"]
     return m
 
 
@@ -68,6 +83,38 @@ def test_all_emails_with_accents_are_plain_ascii(tenant, smtp):
     assert ("Fermé lundi, à bientôt " * 4).strip() in [m["Subject"] for m in seen]
     ics = [p.get_content() for m in seen for p in m.walk() if p.get_content_type() == "text/calendar"]
     assert "Dégustation" in ics[0].replace("\r\n ", "").replace("\n ", "")
+
+
+def test_every_email_about_a_meeting_or_event_keeps_the_rules(tenant, smtp):
+    http, key = tenant.http, lambda: uuid4().hex
+    soon = lambda days: (datetime.now(ZoneInfo("UTC")) + timedelta(days=days)).replace(microsecond=0).isoformat()
+    service = http.post("/api/services", json={"name": "Café", "minutes": 30, "ways": [{"kind": "video", "link": "https://meet.example.com/a?b=1&c=2"}]}).json()["id"]
+    a = http.post("/api/appointments", json={"key": key(), "service_id": service, "start": soon(4), "smtp_account_id": str(tenant.account),
+                                             "client_name": "R", "client_email": "c@example.org", "guests": [{"email": "g@example.org"}]}).json()["id"]
+    i = http.post("/api/invitations", json={"key": key(), "invitation": {"title": "Fête", "starts_at": soon(9), "ends_at": soon(10), "mode": "both", "place": "Pune",
+                                                                         "link": "https://meet.example.com/party", "reply_by": soon(8)}}).json()["id"]
+    assert http.post(f"/api/invitations/{i}/send", json={"key": key(), "smtp_account_id": str(tenant.account), "emails": "e@example.org"}).status_code == 200
+    run_account(tenant.account)
+    assert http.post(f"/api/appointments/{a}/move", json={"start": soon(5), "message": "Désolé"}).status_code == 200
+    assert http.post(f"/api/invitations/{i}/news", json={"key": key(), "smtp_account_id": str(tenant.account), "message": "New hall"}).status_code == 200
+    run_account(tenant.account)
+    assert http.post(f"/api/appointments/{a}/cancel", json={}).status_code == 200
+    assert http.post(f"/api/invitations/{i}/cancel", json={"key": key(), "smtp_account_id": str(tenant.account)}).status_code == 200
+    run_account(tenant.account)
+    seen = [_check(x[1]) for x in smtp.messages]
+    assert len(seen) == 9
+    page = next(m for m in seen if m["Subject"].startswith("Your appointment is booked")).get_body(("html",)).get_content()
+    assert '<a href="https://meet.example.com/a?b=1&amp;c=2"' in page
+
+
+def test_an_address_is_not_used_as_the_sender_name(tenant, smtp):
+    with system_session() as s:
+        s.execute(update(SmtpAccount).where(SmtpAccount.id == tenant.account).values(from_name="me@example.org"))
+        s.execute(update(Business).where(Business.id == tenant.id).values(name="Asha Studio"))
+        s.commit()
+    tenant.send(tenant.invoice(to="ravi@example.org"))
+    run_account(tenant.account)
+    assert _check(smtp.messages[0][1])["From"].addresses[0].display_name == "Asha Studio"
 
 
 def test_confirmation_and_bulk_email_can_go_again_after_a_bounce(tenant, smtp):

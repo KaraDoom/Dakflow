@@ -38,6 +38,7 @@ VAGUE = ("", "5.0.0", "5.1.0", "5.3.0", "5.5.0")
 NO_SUCH = re.compile(r"\b5\.1\.(1|2|3|10)\b|no such (user|mailbox|recipient|address)|(unknown|invalid) (user|mailbox|recipient)|"
                      r"(user|mailbox|recipient|address|account)\b[^.\n]{0,60}(unknown|not found|does ?n.t exist|does not exist|not exist)", re.I)
 NOT_THE_ADDRESS = re.compile(r"spam|policy|reputation|block|spf|dkim|dmarc|sender|authenticat|5\.7\.", re.I)
+SPAM = re.compile(r"\bspam|\bJFE0\d+|unsolicited|\bjunk", re.I)
 SAYS_WHY = re.compile(r"\b[45]\d\d[ -]|\b[45]\.\d\.\d|reject|refus|block|spam|denied|policy|not found|not exist|unknown|reason|because", re.I)
 
 
@@ -65,6 +66,10 @@ def _words(m) -> str:
     return ""
 
 
+def _host(block, header: str) -> str:
+    return str(block.get(header, "")).partition(";")[2].strip()[:200]
+
+
 def _dead(status: str, text: str) -> bool:
     return status in DEAD or status in VAGUE and bool(NO_SUCH.search(text)) and not NOT_THE_ADDRESS.search(text)
 
@@ -72,13 +77,14 @@ def _dead(status: str, text: str) -> bool:
 def parse(raw: bytes) -> Bounce | None:
     """A failed delivery report about one of our emails, or None."""
     m = email.message_from_bytes(raw, policy=policy.default)
-    failed, status, detail, original = False, "", "", ""
+    failed, status, detail, original, near, far = False, "", "", "", "", ""
     for part in m.walk():
         kind = part.get_content_type()
         if kind == "message/delivery-status":
             for block in part.get_payload() if part.is_multipart() else []:
+                near = near or _host(block, "Reporting-MTA")
                 if str(block.get("Action", "")).strip().lower() == "failed":
-                    failed = True
+                    failed, far = True, _host(block, "Remote-MTA")
                     status = str(block.get("Status", "")).split()[0] if block.get("Status") else ""
                     detail = " ".join(str(block.get("Diagnostic-Code", "")).split())
         elif kind == "message/rfc822" and part.is_multipart():
@@ -94,7 +100,12 @@ def parse(raw: bytes) -> Bounce | None:
         return None
     if not re.search(r"[a-z]{2,}\W+[a-z]{2,}", detail.partition(";")[2], re.I):  # a bare code explains nothing
         detail = f"{detail} {_words(m)}".strip()
-    return Bounce(send_id, "hard" if _dead(status, detail) else "soft", f"{status} {detail}".strip()[:1000])
+    kind, said = "hard" if _dead(status, detail) else "soft", f"{status} {detail}".strip()
+    if kind == "soft" and SPAM.search(said):
+        who = f"The recipient’s mail server{far and f' ({far})'} refused" if far else f"The sending mail server{near and f' ({near})'} stopped"
+        said = (f"{who} this email as spam. The address itself can be correct. " + (
+            "" if far else "It did not reach the recipient’s provider, so ask your own email provider why. ") + f"The server said: {said}")
+    return Bounce(send_id, kind, said[:1000])
 
 
 def apply(business_id: UUID, bounce: Bounce) -> bool:

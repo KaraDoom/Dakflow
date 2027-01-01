@@ -3,6 +3,7 @@ always shows exactly what was sent."""
 import base64
 import hashlib
 import logging
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -10,6 +11,7 @@ from urllib.parse import quote, urlencode
 
 import segno
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from markupsafe import Markup, escape
 from weasyprint import HTML
 from weasyprint.urls import URLFetcher
 
@@ -72,9 +74,14 @@ def nice_qty(value) -> str:
     return text.rstrip("0").rstrip(".") if "." in text else text
 
 
+def linked(text: str) -> Markup:
+    """Web addresses in a line of an email can be clicked. The rest stays plain text."""
+    return Markup(re.sub(r"https://[^\s<>]+", lambda m: f'<a href="{m[0]}" style="color:#26201c">{m[0][8:]}</a>', str(escape(text))))
+
+
 templates = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"), autoescape=True,
                    undefined=StrictUndefined, trim_blocks=True, lstrip_blocks=True)
-templates.filters.update(money=money, nice_date=nice_date, nice_qty=nice_qty, nice_rate=tax.nice_rate, open_until=open_until)
+templates.filters.update(money=money, nice_date=nice_date, nice_qty=nice_qty, nice_rate=tax.nice_rate, open_until=open_until, linked=linked)
 
 
 class _DataOnly(URLFetcher):

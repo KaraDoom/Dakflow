@@ -57,7 +57,7 @@ def _stamp(d: datetime) -> str:
 def _calendar(method: str, uid: str, title: str, name: str, email: str, lines: list[str]) -> str:
     organizer = _line(name).replace('"', "")
     return "\r\n".join(map(_fold, [
-        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Clivoy//EN", "CALSCALE:GREGORIAN", f"METHOD:{method}", "BEGIN:VEVENT",
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Clivoy//Clivoy//EN", "CALSCALE:GREGORIAN", f"METHOD:{method}", "BEGIN:VEVENT",
         f"UID:{uid}@clivoy", f"DTSTAMP:{_stamp(now())}", f"SUMMARY:{_ics_text(title)}",
         f'ORGANIZER;CN="{organizer}":mailto:{email}', *lines, "END:VEVENT", "END:VCALENDAR"])) + "\r\n"
 
@@ -85,9 +85,11 @@ def event_file(i: Invitation, name: str, email: str, cancel: bool = False, joini
 
 
 def _attach_calendar(m: EmailMessage, ics: str, method: str, name: str) -> None:
-    """Some mail apps read the part inside the message, others the attached file."""
-    m.add_alternative(ics, subtype="calendar", cte="base64", params={"method": method})
-    m.add_attachment(ics.encode(), maintype="application", subtype="ics", filename=name)
+    """Some mail apps read the part inside the message, others the attached file. This is how Google Calendar does it.
+    Spam filters distrust plain text that is hidden in Base64, so that is used only where the text needs it."""
+    m.add_alternative(ics, subtype="calendar", params={"method": method})
+    m.add_attachment(ics.encode(), maintype="application", subtype="ics", cte="7bit" if ics.isascii() else "base64",
+                     filename=name, params={"name": name})
 
 
 def way_lines(a: Appointment, biz: Business) -> tuple[str, list[str]]:
@@ -122,7 +124,8 @@ def _message(account: SmtpAccount, send: Send, business: str, subject: str, temp
     values = {"url": "", "address": ""} | values | {"business": business, "optout": f"{settings().public_url}/opt-out/{token}"}
     m = EmailMessage(policy=MAIL)
     m["Subject"] = _line(subject)
-    m["From"] = formataddr((account.from_name, account.from_email))
+    # An address as the name looks like a fake sender to spam filters.
+    m["From"] = formataddr((_line(business) if "@" in account.from_name else account.from_name, account.from_email))
     m["To"] = send.to_email
     m["Date"] = format_datetime(now())
     m["Message-ID"] = send.message_id
@@ -135,6 +138,14 @@ def _message(account: SmtpAccount, send: Send, business: str, subject: str, temp
 
 
 def build(s, account: SmtpAccount, send: Send) -> bytes:
+    m = _build(s, account, send)
+    for part in m.walk():
+        if part is not m:
+            del part["MIME-Version"]  # Python repeats it in every part, but it belongs at the top only
+    return m.as_bytes(policy=MAIL)
+
+
+def _build(s, account: SmtpAccount, send: Send) -> EmailMessage:
     if send.kind == "invoice":
         file = s.get_one(InvoiceFile, send.file_id)
         snap = file.snapshot
@@ -142,7 +153,7 @@ def build(s, account: SmtpAccount, send: Send) -> bytes:
         m = _message(account, send, name, f"Invoice {snap['number']} from {name}", "invoice_email",
                      inv={"currency": "INR"} | snap, url=invoice_url(s.get_one(Invoice, send.invoice_id)))
         m.add_attachment(file.pdf, maintype="application", subtype="pdf", filename=pdf_name(snap["number"]))
-        return m.as_bytes(policy=MAIL)
+        return m
 
     if send.kind == "proposal":
         v = s.get_one(ProposalVersion, send.proposal_version_id)
@@ -152,18 +163,18 @@ def build(s, account: SmtpAccount, send: Send) -> bytes:
                      url=proposal_url(v), button="View proposal", contact=biz["email"])
         if send.attach_pdf:
             m.add_attachment(v.pdf, maintype="application", subtype="pdf", filename=proposal_pdf_name(v.title))
-        return m.as_bytes(policy=MAIL)
+        return m
 
     biz = s.get_one(Business, send.business_id)
     if send.invitation_id:
-        return _event(s, account, send, biz).as_bytes(policy=MAIL)
+        return _event(s, account, send, biz)
 
     if send.mailing_id:
         letter = s.get_one(Mailing, send.mailing_id)
         return _message(account, send, biz.name, letter.subject, "notice", heading=letter.subject, lines=[], body=letter.body,
-                        url=letter.url, button="Choose a time", contact=biz.email, address=_line(biz.address)).as_bytes(policy=MAIL)
+                        url=letter.url, button="Choose a time", contact=biz.email, address=_line(biz.address))
 
-    return _appointment(s, account, send, biz).as_bytes(policy=MAIL)
+    return _appointment(s, account, send, biz)
 
 
 HEADINGS = {"booking": "Your appointment is booked", "asked": "We got your booking request", "declined": "Your booking was not accepted",
