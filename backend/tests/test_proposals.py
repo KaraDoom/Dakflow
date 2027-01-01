@@ -540,7 +540,7 @@ def test_uploaded_proposal_needs_a_tax_check_before_sending(tenant):
     inv = get(tenant, id)["invoice"]
     url = f"/api/invoices/{inv['id']}"
     d = tenant.http.get(url).json()
-    assert d["check_tax"] and d["total"] == "2500.00" and [(i["description"], i["quantity"]) for i in d["items"]] == [("Kitchen work", "1.000")]
+    assert d["check_tax"] and d["prices_include_tax"] and not d["tax"] and d["total"] == "2500.00" and [(i["description"], i["quantity"]) for i in d["items"]] == [("Kitchen work", "1.000")]
     assert "check the tax" in tenant.send(inv["id"]).json()["message"]
     change = {"client_name": "Ravi", "client_email": "client@example.org", "issue_date": soon(0), "prices_include_tax": True,
               "items": [item(price="2500.00", rate="10")]}

@@ -279,3 +279,41 @@ textarea.input { min-height: 88px; resize: vertical; line-height: 1.5; }
 .demo li a:hover, .demo li button:hover { background: var(--color-paper-2); }
 .demo li a:focus-visible, .demo li button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
 @media (max-width: 40rem) { .demo { padding-inline: var(--space-md); } }
+
+/* A proposal: the sheet again, in three templates */
+.offer__top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-md); }
+.offer__title { font-size: clamp(1.7rem, 5.5cqi, 2.6rem); font-weight: 600; line-height: 1.12; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.offer__text { max-width: 68ch; white-space: pre-line; overflow-wrap: anywhere; line-height: 1.6; }
+.offer--simple .offer__top { padding-bottom: var(--space-lg); }
+.offer--simple .offer__top > .sheet__addr { text-align: right; }
+.offer--letter { font-family: var(--font-letter); }
+.offer--letter .offer__title { font-size: clamp(1.5rem, 4.5cqi, 2.1rem); letter-spacing: 0; }
+.offer--letter .facts { padding-bottom: var(--space-lg); border-bottom: 1px solid var(--color-print); }
+.offer--letter h2 { font-family: inherit; }
+.offer--bold { overflow: clip; }
+.offer--bold .offer__top { --in: clamp(20px, 5cqi, 48px); display: grid; gap: var(--space-xl); margin: calc(-1 * var(--in)) calc(-1 * var(--in)) 0; padding: var(--in); background: var(--color-board); color: var(--color-board-type); }
+.offer--bold .offer__top .sheet__addr { color: var(--color-rule-2); }
+.offer--bold .sheet__logo { padding: var(--space-xs); border-radius: var(--radius-input); background: var(--color-cotton); }
+.offer--bold .offer__title { font-size: clamp(2.1rem, 8cqi, 3.6rem); line-height: 1.04; letter-spacing: -0.03em; }
+.offer--bold .sheet__total { font-size: var(--text-3xl); }
+.sheet-box > .offer { padding: clamp(20px, 5cqi, 48px); }
+@container (max-width: 30rem) { .offer--simple .offer__top > .sheet__addr { text-align: left; } }
+.papers { display: grid; gap: var(--space-md); }
+.papers img { display: block; width: 100%; height: auto; background: var(--color-cotton); box-shadow: var(--edge-stock), var(--cast-stock); }
+
+/* Always in reach while the client reads, and gone when the answer itself is on the screen */
+.reply { position: sticky; bottom: 0; z-index: var(--z-raised); display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); padding: var(--space-sm) var(--space-md); border: 1px solid var(--color-rule-2); border-radius: var(--radius-card); background: var(--color-cotton); font-size: var(--text-lg); font-weight: 600; }
+.reply__in:focus { outline: none; }
+#answer { scroll-margin-top: var(--space-2xl); }
+
+/* Choosing a template from small copies of this proposal */
+.looks { display: grid; align-items: start; grid-template-columns: repeat(3, minmax(0, 180px)); gap: var(--space-md); padding-top: var(--space-xs); }
+.look { position: relative; display: grid; gap: var(--space-xs); font-size: var(--text-sm); font-weight: 500; text-align: center; cursor: pointer; }
+.look input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.look__page { position: relative; display: block; aspect-ratio: 180 / 220; overflow: clip; border: 1px solid var(--color-rule-2); border-radius: var(--radius-input); background: var(--color-cotton); outline: 2px solid transparent; outline-offset: 2px; text-align: left; }
+.look__page > span { position: absolute; inset: 0 auto auto 0; display: block; width: 720px; transform: scale(0.25); transform-origin: 0 0; }
+.look__page .sheet { min-height: 900px; align-content: start; box-shadow: none; border-radius: 0; }
+.look:hover .look__page { border-color: var(--color-ink-2); }
+.look input:checked + .look__page { border-color: var(--color-board); outline-color: var(--color-board); }
+.look input:focus-visible + .look__page { outline: 2px dashed var(--color-focus); outline-offset: 4px; }
+@media (max-width: 40rem) { .looks { gap: var(--space-sm); } .look__page { aspect-ratio: 104 / 128; } .look__page > span { transform: scale(0.145); } }

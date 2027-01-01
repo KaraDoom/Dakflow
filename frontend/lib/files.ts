@@ -6,6 +6,9 @@ export function fileUrl(path: string): string {
   if (!DEMO) return `/api${path}`;
   const pdf = path.match(/invoices\/([^/]+)\/pdf/);
   if (pdf) return `/i/${pdf[1]}`;
+  const page = path.match(/proposals\/.+\/pages\/(\d+)/);
+  if (page) return `/demo/proposal-${page[1]}.jpg`; // every uploaded file shows the same made-up pages
+  if (/proposals\/.+\/pdf/.test(path)) return "/demo/proposal.pdf";
   if (path.includes("/csv/")) return "/demo/invoices.csv";
   const saved = typeof localStorage === "undefined" ? null : localStorage.getItem(pictureKey(path));
   return saved ?? "/demo/invitation.jpg";

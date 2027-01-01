@@ -30,6 +30,6 @@ export default {
     { source: "/:path*", headers: security },
     ...(demo ? [{ source: "/:path*", headers: hidden }] : []),
     { source: "/b/:path*", headers: booking },
-    ...["/i/:path*", "/a/:path*", "/b/:path*", "/v/:path*", "/opt-out/:path*", "/app/:path*", "/admin/:path*", "/set-password"].map((source) => ({ source, headers: hidden })),
+    ...["/p/:path*", "/i/:path*", "/a/:path*", "/b/:path*", "/v/:path*", "/opt-out/:path*", "/app/:path*", "/admin/:path*", "/set-password"].map((source) => ({ source, headers: hidden })),
   ],
 };

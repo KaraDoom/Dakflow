@@ -1,11 +1,11 @@
 "use client";
-import { CalendarDays, FileText, House, Mail, MailOpen, Settings } from "lucide-react";
+import { CalendarDays, FileSignature, FileText, House, Mail, MailOpen, Settings } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { NavLink, Shell, Tabs } from "@/components/shell";
 import { Note } from "@/components/ui";
 import { api, useApi } from "@/lib/api";
 
-const LINKS: NavLink[] = [{ href: "/app", text: "Home", icon: House }, { href: "/app/invoices", text: "Invoices", icon: FileText }, { href: "/app/appointments", text: "Appointments", icon: CalendarDays },
+const LINKS: NavLink[] = [{ href: "/app", text: "Home", icon: House }, { href: "/app/proposals", text: "Proposals", icon: FileSignature }, { href: "/app/invoices", text: "Invoices", icon: FileText }, { href: "/app/appointments", text: "Appointments", icon: CalendarDays },
   { href: "/app/invitations", text: "Invitations", icon: MailOpen }, { href: "/app/emails", text: "Sent emails", icon: Mail }];
 const MORE: NavLink[] = [{ href: "/app/settings", text: "Settings", icon: Settings, also: ["/app/email-accounts", "/app/usage"] }];
 const SETTINGS: [string, string][] = [["/app/settings", "Business"], ["/app/email-accounts", "Email accounts"], ["/app/usage", "Plan"]];

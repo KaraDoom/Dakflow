@@ -44,6 +44,8 @@ const WORDS: Record<string, [string, string]> = {
   warn: ["Warning", "warn"], new: ["New", "warn"], contacted: ["Contacted", ""], approved: ["Approved", "good"], rejected: ["Rejected", ""],
   cancelled: ["Cancelled", ""], booked: ["Booked", "good"], confirmed: ["Confirmed by client", "good"], request: ["New time asked", "warn"],
   yes: ["Yes", "good"], no: ["No", ""], maybe: ["Maybe", "warn"],
+  // Proposals. "accepted" above is about an email, so an accepted proposal has its own word.
+  agreed: ["Accepted", "good"], declined: ["Declined", "bad"], expired: ["Expired", "warn"], replaced: ["Replaced", ""],
   open: ["Open", "warn"], closed: ["Closed", ""],
 };
 export function Status({ of, word }: { of: string; word?: string }) {

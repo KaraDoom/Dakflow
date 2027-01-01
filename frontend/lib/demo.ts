@@ -56,6 +56,9 @@ function saveInvoice(f: Row, old?: Row): Row {
   if (!old) invoices.unshift(i);
   return i;
 }
+const find = (rows: Row[], id: string): Row => { const row = rows.find((r) => r.id === id); if (!row) throw new DemoError("Not found. Changes in the sample stay in the browser where you made them.", 404); return row; };
+const pick = (r: Row, ...keys: string[]) => Object.fromEntries(keys.map((k) => [k, r[k]]));
+const company = () => pick(biz, "name", "address", "phone", "email");
 const smtp: Row[] = [
   { id: "m1", label: "Studio email", from_name: "Example Studio", from_email: "hello@example.com", host: "smtp.example.com", port: 465, security: "ssl", username: "hello@example.com", daily_limit: 200, status: "ok", status_detail: "", tested_at: at(-12), spf: "pass", dkim: "pass", dmarc: "missing", checked_at: at(-12), check_waiting: false, check_problem: "", verified: false, free_address: false, today_limit: 10, limit_reached: false, reminders_today: 1, needs_bounce_inbox: false,
     dns_fixes: [{ check: "dmarc", text: "Add this record.", remove: [], records: [{ type: "TXT", name: "_dmarc", full_name: "_dmarc.example.com", value: "v=DMARC1; p=none" }] }], pause_reason: "", imap_host: "imap.example.com", imap_port: 993, imap_username: "hello@example.com", imap_status: "ok", imap_detail: "", paused_until: null, sent_today: 6, waiting: 3 },
@@ -96,6 +99,57 @@ const invitations: Row[] = [
     problems: [send("invitation", "Our new studio opens", "e1", "old-address@example.org", at(-3), { status: "failed", code: 550, response: "5.1.1 This mailbox does not exist" })] },
   { id: "e2", title: "Photo walk by the river", starts_at: at(-20, "07:00"), place: "Riverside, Pune", message: "", rsvp_open: true, taken_down: false, has_image: false, guests: guests.slice(0, 3), emails: {}, problems: [] }];
 
+/** Proposals. Each version keeps its own copy, like on the server. */
+const offerSheet = (v: Row, source: string): Row => ({ ...(source === "pdf" ? { items: [], total: v.total, currency: biz.currency, tax: null } : pick(taxed(v.content), "items", "total", "currency", "tax")), ...pick(v.content, "title", "expires_on"),
+  template: v.content.template ?? "simple", intro: v.content.intro ?? "", terms: v.content.terms ?? "", version: v.number, date: today, timezone: calendar.timezone, business: { ...company(), logo: "" }, client: { name: v.content.client_name, address: v.content.client_address ?? "" } });
+const offerVersion = (number: number, content: Row, source: string, more: Row = {}): Row => {
+  const v: Row = { number, status: "draft", content, answered_at: null, answer_name: "", answer_reason: "", ...more };
+  v.total = source === "pdf" ? content.total : taxed(content).total;
+  if (v.status !== "draft") v.sheet = { ...offerSheet(v, source), ...(more.day ? { date: more.day } : {}) };
+  return v;
+};
+const offer = (id: string, client: number, title: string, status: string, days: number, more: Row = {}, content: Row = {}, source = "form"): Row => {
+  const [client_name, client_email] = CLIENTS[client], lines = [WORK[client % 4], WORK[(client + 1) % 4]];
+  const full = { title, client_name, client_email, expires_on: addDays(today, 14 - days), ...(source === "pdf" ? {} : { template: "simple", client_address: "Pune", tax_type: "tax", intro: "Thank you for asking us. Here is what we would do for you, and what it costs.", terms: "Half is due before we start, and half when you have the pictures.",
+    items: lines.map(([description, quantity, unit_price]) => ({ description, quantity, unit_price, hsn: "", tax_rate: "" })) }), ...content };
+  return { id, source, created_at: at(-days), invoice_problem: "", taken_down: false, versions: [offerVersion(1, full, source, { status, day: addDays(today, -days), ...more })], sends: status === "draft" ? [] : [send("proposal", title, id, client_email, at(-days, "10:15"), { version: 1 })] };
+};
+const offers: Row[] = [
+  offer("o1", 3, "New menu pictures", "draft", 0, {}, { template: "letter" }),
+  offer("o2", 0, "Wedding photography, two days", "sent", 2, {}, { template: "bold", items: [{ description: "Photography, two days", quantity: "2", unit_price: "18000.00", hsn: "", tax_rate: "" }, { description: "Printed album", quantity: "1", unit_price: "9500.00", hsn: "", tax_rate: "" }] }),
+  offer("o3", 1, "Bakery shop pictures", "accepted", 9, { answered_at: at(-7, "17:40"), answer_name: "Bright Bakery" }),
+  offer("o4", 2, "Family portraits", "declined", 12, { answered_at: at(-10, "09:05"), answer_reason: "We want to wait until the summer." }),
+  offer("o5", 4, "Product pictures for a web shop", "sent", 30),
+  offer("o6", 5, "Brand pictures for Lotus Events", "sent", 1, {}, { total: "84000.00" }, "pdf")];
+const newestSent = (o: Row) => Math.max(0, ...o.versions.filter((v: Row) => v.status !== "draft").map((v: Row) => v.number));
+const offerState = (o: Row, v: Row, closes = false) => closes && v.status !== "draft" && newestSent(o) > v.number ? "replaced" : v.status === "sent" && v.content.expires_on < today ? "expired" : v.status;
+const shownVersion = (o: Row): Row => o.versions.find((v: Row) => v.status === "accepted") ?? o.versions[0];
+const offerRow = (o: Row) => { const v = shownVersion(o); return { id: o.id, version: v.number, ...pick(v.content, "title", "client_name", "client_email", "expires_on"), total: v.total, currency: v.sheet?.currency ?? biz.currency, state: offerState(o, v), answered_at: v.answered_at, taken_down: o.taken_down }; };
+const offerDraft = (id: string) => { const o = find(offers, id), v = o.versions[0]; if (v.status !== "draft") throw new DemoError("This version was already sent, so it cannot be changed. Make a new version instead.", 409); return [o, v]; };
+const offerLink = (token: string): [Row, Row] => { const [id, n] = token.split("-"), o = find(offers, id), v = o.versions.find((x: Row) => String(x.number) === n); if (!v || v.status === "draft") throw new DemoError("This proposal is not available.", 404); return [o, v]; };
+const PAPER = [{ width: 1240, height: 1754 }, { width: 1240, height: 1754 }]; // the sample's own two pages
+function checkOffer(f: Row, source: string): Row {
+  if (!f.title.trim()) throw new DemoError("Enter a title.");
+  if (!f.client_name || !f.client_email) throw new DemoError("Enter the client’s name and email.");
+  if (!f.expires_on || f.expires_on < today) throw new DemoError("Choose an expiry date from today on.");
+  if (source === "form" && f.items.some((i: Row) => !i.description || lineTotal(i.quantity, i.unit_price) === null)) throw new DemoError("Each item needs a description, a quantity and a price.");
+  if (source === "pdf" && !/^\d{1,9}(\.\d{1,2})?$/.test(f.total)) throw new DemoError("Enter the total, such as 2500.00.");
+  return source === "pdf" ? { ...f, total: fromPaise(lineTotal("1", f.total)!) } : { ...f, tax_type: f.tax_type || biz.default_tax };
+}
+async function checkPdf(file: File) {
+  if (file.size > 3 * 1024 * 1024) throw new DemoError("The PDF must be 3 MB or smaller.");
+  if (!(await file.slice(0, 1024).text()).includes("%PDF-")) throw new DemoError("This file is not a PDF.");
+}
+/** The one draft invoice of an accepted proposal. */
+function offerInvoice(o: Row): Row {
+  const made = invoices.find((i) => i.proposal?.id === o.id);
+  if (made) return made;
+  const v = o.versions.find((x: Row) => x.status === "accepted"), c = v.content, common = { ...pick(c, "client_name", "client_email"), client_address: c.client_address ?? "", issue_date: today, due_date: null, notes: "" };
+  const i = saveInvoice(o.source === "pdf" ? { ...common, items: [{ description: c.title, quantity: "1", unit_price: c.total, hsn: "", tax_rate: "" }] } : { ...common, ...pick(c, "items", "tax_type", "client_tax_id", "place_of_supply", "reverse_charge", "prices_include_tax") });
+  return Object.assign(i, { proposal: { id: o.id, title: c.title, source: o.source }, check_tax: o.source === "pdf", prices_include_tax: o.source === "pdf" || i.prices_include_tax });
+}
+offerInvoice(offers[2]);
+
 let stopAll = false;
 const oldest = last; // emails with a later number were "sent" by the person trying the sample
 const fresh = () => allSends().filter((x) => x.status === "accepted" && Number(x.id.slice(1)) > oldest).length;
@@ -110,16 +164,13 @@ const applications: Row[] = [
   { id: "n2", business_name: "Kite Tutors", contact_name: "Arjun", email: "arjun@example.org", phone: "+91 90000 00022", city: "Pune", website: "", about: "Home tuition for school students.", email_provider: "Zoho", plan_code: "", gst_registered: true, status: "contacted", notes: "Registered for GST. Wants CGST and SGST on invoices.", business_id: null, created_at: at(-4, "16:15") }];
 const reports: Row[] = [{ id: "r1", page_url: "https://dakflow.example/v/sample", reason: "spam", details: "I do not know this business.", reporter_email: "", status: "open", at: at(-1, "20:05"), business_id: "c3", business: "Lotus Events", page_kind: "invitation", taken_down: false, take_down_url: "/admin/pages/invitation/r1/take-down" }];
 
-const find = (rows: Row[], id: string): Row => { const row = rows.find((r) => r.id === id); if (!row) throw new DemoError("Not found. Changes in the sample stay in the browser where you made them.", 404); return row; };
 const past = (r: Row) => r.starts_at <= new Date().toISOString();
 const totals = (e: Row) => { const n = (a: string) => e.guests.filter((g: Row) => g.answer === a); return { yes: n("yes").length, maybe: n("maybe").length, no: n("no").length, coming: n("yes").reduce((a: number, g: Row) => a + g.guests, 0) }; };
-const pick = (r: Row, ...keys: string[]) => Object.fromEntries(keys.map((k) => [k, r[k]]));
 const invoiceRow = (i: Row) => pick(i, "id", "number", "status", "payment_status", "client_name", "client_email", "issue_date", "due_date", "total", "currency", "taken_down");
 const apptRow = (a: Row) => ({ ...pick(a, "id", "service", "starts_at", "ends_at", "status", "client_name", "client_email", "client_phone", "source", "requested_start", "email_problem", "taken_down"), past: past(a) });
 const eventRow = (e: Row) => ({ ...pick(e, "id", "title", "starts_at", "place", "rsvp_open", "taken_down"), past: past(e), totals: totals(e) });
-const company = () => pick(biz, "name", "address", "phone", "email");
 const list = (rows: Row[]) => ({ rows, more: false });
-const allSends = () => [...invoices, ...appointments].flatMap((x) => x.sends as Row[]).concat(invitations.flatMap((e) => [...e.problems, ...(e.log ?? [])])).sort((a, b) => b.at.localeCompare(a.at));
+const allSends = () => [...invoices, ...appointments, ...offers].flatMap((x) => x.sends as Row[]).concat(invitations.flatMap((e) => [...e.problems, ...(e.log ?? [])])).sort((a, b) => b.at.localeCompare(a.at));
 const matches = (r: Row, q: string, ...keys: string[]) => !q || keys.some((k) => String(r[k]).toLowerCase().includes(q.toLowerCase()));
 
 /** Free times worked out the same way as on the server, so the booking page can be tried. */
@@ -139,6 +190,7 @@ function book(f: Row, source: string) {
   if (!f.client_name || !f.client_email) throw new DemoError("Enter a name and an email address.");
   if (appointments.some((a) => a.status !== "cancelled" && a.starts_at < plus(start, s.minutes) && a.ends_at > start)) throw new DemoError("That time was just taken. Choose another time.", 409);
   const a = appointment(newId(), 0, calendar.services.indexOf(s), start, { ...pick(f, "client_name", "client_email"), client_phone: f.client_phone ?? "", note: f.note ?? "", source });
+  if (f.proposal) { const [o, v] = offerLink(f.proposal); a.proposal = { id: o.id, title: v.content.title, source: o.source }; }
   a.sends.forEach((x: Row) => { x.to = f.client_email; if (x.kind === "booking") x.at = new Date().toISOString(); });
   a.sends = a.sends.filter((x: Row) => x.kind !== "reminder" || x.status === "queued"); // too late for a reminder
   appointments.push(a);
@@ -239,6 +291,15 @@ const GET: [RegExp, (m: string[], q: URLSearchParams) => any][] = [
   [/^\/emails$/, (_, q) => { const s = q.get("status"); return { ...list(allSends().filter((x) => !s || (s === "bounced" ? x.bounced_at : x.status === s))), batches: [] }; }],
   [/^\/invoices$/, (_, q) => { const s = q.get("status"); return list(invoices.filter((i) => matches(i, q.get("q") ?? "", "number", "client_name", "client_email") && (!s || i.status === s || (i.payment_status === s && i.status !== "draft"))).map(invoiceRow)); }],
   [/^\/invoices\/([^/]+)$/, ([, id]) => { const i = find(invoices, id); return { ...i, url: ["draft", "failed"].includes(i.status) ? null : link(`/i/${i.id}`), can_edit: ["draft", "failed"].includes(i.status), can_delete: !i.sends.length }; }],
+  [/^\/proposals$/, (_, q) => list(offers.map(offerRow).filter((r) => matches(r, q.get("q") ?? "", "title", "client_name", "client_email") && (!q.get("status") || r.state === q.get("status"))))],
+  [/^\/proposals\/([^/]+)$/, ([, id]) => { const o = find(offers, id), v = shownVersion(o), row = offerRow(o), state = row.state, inv = invoices.find((i) => i.proposal?.id === id);
+    return { ...row, source: o.source, content: v.content, sheet: v.sheet ?? offerSheet(v, o.source), problem: "", pages: o.source === "pdf" ? PAPER : [], can_edit: state === "draft", can_send: state === "draft" || state === "sent", can_version: !["draft", "accepted"].includes(state),
+      can_delete: state === "draft" && !o.sends.some((x: Row) => x.version === v.number), ...pick(v, "answer_name", "answer_reason"), url: ["sent", "accepted"].includes(state) ? link(`/p/${id}-${v.number}`) : null,
+      versions: o.versions.map((x: Row) => ({ ...pick(x, "number", "total", "answered_at", "answer_name", "answer_reason"), state: offerState(o, x, true) })), invoice: inv ? { ...pick(inv, "id", "number", "status"), check_tax: !!inv.check_tax } : null, invoice_problem: o.invoice_problem,
+      appointments: appointments.filter((a) => a.proposal?.id === id).map((a) => pick(a, "id", "service", "starts_at", "status")), timezone: calendar.timezone, sends: o.sends, blocked: null }; }],
+  [/^\/public\/proposals\/([^/]+)$/, ([, token]) => { const [o, v] = offerLink(token), state = offerState(o, v, true);
+    if (state === "replaced") return { state, business: company() };
+    return { state, source: o.source, sheet: v.sheet, pages: o.source === "pdf" ? PAPER : [], can_answer: state === "sent", answered_at: v.answered_at, booking: ["sent", "accepted"].includes(state) && calendar.enabled && calendar.services.some((s: Row) => s.active) ? `/b/sample?proposal=${token}` : null }; }],
   [/^\/calendar$/, () => ({ ...calendar, url: link("/b/sample") })],
   [/^\/appointments$/, (_, q) => { const v = q.get("view"); return { ...list(appointments.filter((a) => matches(a, q.get("q") ?? "", "client_name", "client_email", "client_phone") && (v === "past" ? past(a) : v === "cancelled" ? a.status === "cancelled" : !past(a) && a.status !== "cancelled" && (v !== "requests" || a.requested_start))).sort((a, b) => a.starts_at.localeCompare(b.starts_at)).map(apptRow)), timezone: calendar.timezone, has_services: true }; }],
   [/^\/appointments\/times$/, (_, q) => ({ times: free(find(calendar.services, q.get("service_id")!).minutes, q.get("day")!, 1)[q.get("day")!] ?? [] })],
@@ -250,7 +311,7 @@ const GET: [RegExp, (m: string[], q: URLSearchParams) => any][] = [
   [/^\/public\/invoices\/(.+)$/, ([, id]) => { const i = find(invoices, id); return { ...pick(i, "number", "issue_date", "due_date", "notes", "total", "items", "currency", "tax"), client: { name: i.client_name, email: i.client_email, address: i.client_address }, business: { ...company(), upi_id: "", payment_link: biz.payment_link, logo: biz.has_logo ? localStorage.getItem(pictureKey("logo")) ?? "" : "" }, paid: i.payment_status === "paid", upi_url: "", upi_qr: "" }; }],
   [/^\/public\/appointments\/([^/]+)$/, ([, id]) => { const a = find(appointments, id); return { business: company(), timezone: calendar.timezone, ...pick(a, "service", "starts_at", "ends_at", "status", "requested_start"), past: past(a) }; }],
   [/^\/public\/appointments\/([^/]+)\/times$/, ([, id], q) => ({ days: free(find(appointments, id).minutes, q.get("first") ?? today, 7) })],
-  [/^\/public\/booking\/([^/]+)$/, () => ({ business: company(), timezone: calendar.timezone, open: calendar.enabled, captcha_key: "", days_ahead: 60, services: calendar.services.filter((s: Row) => s.active).map((s: Row) => pick(s, "id", "name", "minutes")) })],
+  [/^\/public\/booking\/([^/]+)$/, (_, q) => ({ proposal: q.get("proposal") ? pick(offerLink(q.get("proposal")!)[1].content, "title", "client_name") : null, business: company(), timezone: calendar.timezone, open: calendar.enabled, captcha_key: "", days_ahead: 60, services: calendar.services.filter((s: Row) => s.active).map((s: Row) => pick(s, "id", "name", "minutes")) })],
   [/^\/public\/booking\/([^/]+)\/times$/, (_, q) => ({ days: free(find(calendar.services, q.get("service_id")!).minutes, q.get("first") ?? today, 7) })],
   [/^\/public\/invitations\/([^/]+)$/, ([, id]) => { const e = find(invitations, id); return { ...pick(e, "title", "starts_at", "place", "message", "has_image"), host: biz.name, past: past(e), open: e.rsvp_open && !past(e) }; }],
   [/^\/public\/opt-out\//, () => ({ email: "client@example.org", business: biz.name })],
@@ -271,6 +332,24 @@ const POST: [RegExp, (m: string[], b: any) => any][] = [
   [/^POST \/invoices$/, (_, b) => ({ id: saveInvoice(b.invoice).id })],
   [/^PUT \/invoices\/(.+)$/, ([, id], b) => { saveInvoice(b, find(invoices, id)); return done; }],
   [/^DELETE \/invoices\/(.+)$/, ([, id]) => { invoices.splice(invoices.indexOf(find(invoices, id)), 1); return done; }],
+  [/^POST \/invoices\/(.+)\/tax-checked$/, ([, id]) => { find(invoices, id).check_tax = false; return done; }],
+  [/^POST \/proposals$/, (_, b) => { const o: Row = { id: newId(), source: "form", created_at: new Date().toISOString(), invoice_problem: "", taken_down: false, sends: [], versions: [offerVersion(1, checkOffer(b.proposal, "form"), "form")] }; offers.unshift(o); return { id: o.id }; }],
+  [/^POST \/proposals\/upload$/, async (_, b) => { const f = checkOffer(JSON.parse(b.get("proposal")), "pdf"); await checkPdf(b.get("file")); const o: Row = { id: newId(), source: "pdf", created_at: new Date().toISOString(), invoice_problem: "", taken_down: false, sends: [], versions: [offerVersion(1, f, "pdf")] }; offers.unshift(o); return { id: o.id }; }],
+  [/^POST \/proposals\/(.+)\/file$/, async ([, id], b) => { offerDraft(id); await checkPdf(b.get("file")); return done; }],
+  [/^PUT \/proposals\/(.+)$/, ([, id], b) => { const [o, v] = offerDraft(id); Object.assign(v, offerVersion(v.number, checkOffer(b, o.source), o.source)); return done; }],
+  [/^DELETE \/proposals\/(.+)$/, ([, id]) => { const [o] = offerDraft(id); o.versions.shift(); const gone = !o.versions.length; if (gone) offers.splice(offers.indexOf(o), 1); return { gone }; }],
+  [/^POST \/proposals\/(.+)\/versions$/, ([, id]) => { const o = find(offers, id), v = o.versions[0]; if (v.status !== "draft") o.versions.unshift(offerVersion(v.number + 1, { ...v.content, expires_on: v.content.expires_on < today ? today : v.content.expires_on }, o.source)); return done; }],
+  [/^POST \/proposals\/(.+)\/send$/, ([, id]) => { const o = find(offers, id), v = o.versions[0]; if (v.status === "draft") { checkOffer(v.content, o.source); v.status = "sent"; v.sheet = offerSheet(v, o.source); }
+    o.sends.unshift(send("proposal", v.content.title, o.id, v.content.client_email, new Date().toISOString(), { version: v.number, response: "Sample only. No email was sent." })); return { batch_id: "b1" }; }],
+  [/^POST \/proposals\/(.+)\/invoice$/, ([, id]) => ({ id: offerInvoice(find(offers, id)).id })],
+  [/^POST \/public\/proposals\/(.+)$/, ([, token], b) => { const [o, v] = offerLink(token), state = offerState(o, v, true), to = b.answer === "accept" ? "accepted" : "declined";
+    if (state === to) return done;
+    if (state !== "sent") throw new DemoError("This proposal can no longer be answered.", 409);
+    if (to === "accepted" && !b.name.trim()) throw new DemoError("Type your name to accept.");
+    if (to === "accepted" && !b.confirmed) throw new DemoError("Tick the box to confirm that you accept.");
+    Object.assign(v, { status: to, answered_at: new Date().toISOString(), answer_name: to === "accepted" ? b.name.trim() : "", answer_reason: to === "declined" ? b.reason.trim() : "" });
+    if (to === "accepted") try { offerInvoice(o); } catch (e) { o.invoice_problem = (e as Error).message; }
+    return done; }],
   [/^POST \/invoices\/send$/, (_, b) => { for (const id of b.invoice_ids) { const i = find(invoices, id); i.status = "sent"; i.sends.unshift(send("invoice", i.number, i.id, i.client_email, new Date().toISOString(), { response: "Sample only. No email was sent." })); } return { queued: b.invoice_ids.length }; }],
   [/^POST \/invoices\/(.+)\/paid$/, ([, id], b) => { Object.assign(find(invoices, id), { payment_status: b.paid ? "paid" : "unpaid", paid_on: b.paid ? today : null }); return done; }],
   [/^POST (\/csv|\/appointments\/csv)\/read$/, ([, k], b) => readCsv(k, b)],
@@ -317,8 +396,8 @@ const POST: [RegExp, (m: string[], b: any) => any][] = [
 ];
 
 // --- Saved in this browser, so changes survive a reload and show in other tabs.
-const KEY = "dakflow-sample-2"; // a new name when the form of the data changes
-const lists = { smtp, invoices, appointments, invitations, payments, customers, applications, reports } as Record<string, Row[]>;
+const KEY = "dakflow-sample-3"; // a new name when the form of the data changes
+const lists = { offers, smtp, invoices, appointments, invitations, payments, customers, applications, reports } as Record<string, Row[]>;
 const starting = JSON.stringify({ biz, calendar, stopAll, last, lists });
 function restore() {
   if (typeof localStorage === "undefined") return;

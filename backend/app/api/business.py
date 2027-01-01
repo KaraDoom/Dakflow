@@ -437,7 +437,8 @@ def invoice_get(id: UUID, s: TenantDb):
                    "amount": x.amount, "hsn": x.hsn, "tax_rate": tax.nice_rate(x.tax_rate or 0)} for x in i.items],
         "client_tax_id": i.client_tax_id, "place_of_supply": i.place_of_supply, "reverse_charge": i.reverse_charge,
         "tax_type": i.tax_kind,
-        "prices_include_tax": i.prices_include_tax, "tax": tax_of(i),
+        # An uploaded proposal's total is what the client agreed to pay, so tax starts as a part of it.
+        "prices_include_tax": i.prices_include_tax or (i.check_tax and not i.tax_kind), "tax": tax_of(i),
         "url": invoice_url(i) if any(x.status not in NEVER_SENT for x in sends) and not i.taken_down_at else None,
         "sends": [send_row(x, i.number) for x in sends],
         "can_edit": i.status in ("draft", "failed") and all(x.status in NEVER_SENT for x in sends),

@@ -3,7 +3,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import Link from "@/components/link";
 
-const VIEWS = [["/app", "Business owner"], ["/admin", "DakFlow admin"], ["/", "Public site"], ["/b/sample", "Client booking a time"], ["/i/i46", "Client with an invoice"], ["/a/a4", "Client with an appointment"], ["/v/e1", "Invited guest"]];
+const VIEWS = [["/app", "Business owner"], ["/admin", "DakFlow admin"], ["/", "Public site"], ["/b/sample", "Client booking a time"], ["/p/o2-1", "Client with a proposal"], ["/i/i46", "Client with an invoice"], ["/a/a4", "Client with an appointment"], ["/v/e1", "Invited guest"]];
 
 /** Shown on every page of the sample version. */
 export function DemoBar() {
