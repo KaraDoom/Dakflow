@@ -14,7 +14,7 @@ from sqlalchemy import update
 from app.bounces import Bounce, apply
 from app.db import system_session
 from app.mime import MAIL
-from app.models import Business
+from app.models import Business, SmtpAccount
 from app.sender import run_account
 from conftest import Tenant
 
@@ -27,6 +27,18 @@ def _check(raw: bytes):
         assert re.fullmatch(rb"<https?://[^<>\s]+>", link[1])
     m = message_from_bytes(raw, policy=policy.default)
     assert not [d for p in m.walk() for d in p.defects]
+    # What the filters of hosting companies refuse: see Namecheap's list of "Jellyfish" error codes.
+    links = {}
+    for p in m.walk():
+        assert p is m or "MIME-Version" not in p
+        if p.is_multipart() or p.get_content_maintype() != "text" and p.get_content_subtype() != "ics":
+            continue
+        data = p.get_payload(decode=True)
+        assert p.get("Content-Transfer-Encoding") != "base64" or not data.isascii()
+        links[p.get_content_type()] = sorted(re.findall(r"https?://[^\s\"<>]+", data.decode()))
+        if p.get_content_subtype() == "ics":
+            assert p.get_param("name") == p.get_filename()
+    assert links["text/plain"] == links["text/html"]
     return m
 
 
@@ -68,6 +80,16 @@ def test_all_emails_with_accents_are_plain_ascii(tenant, smtp):
     assert ("Fermé lundi, à bientôt " * 4).strip() in [m["Subject"] for m in seen]
     ics = [p.get_content() for m in seen for p in m.walk() if p.get_content_type() == "text/calendar"]
     assert "Dégustation" in ics[0].replace("\r\n ", "").replace("\n ", "")
+
+
+def test_an_address_is_not_used_as_the_sender_name(tenant, smtp):
+    with system_session() as s:
+        s.execute(update(SmtpAccount).where(SmtpAccount.id == tenant.account).values(from_name="me@example.org"))
+        s.execute(update(Business).where(Business.id == tenant.id).values(name="Asha Studio"))
+        s.commit()
+    tenant.send(tenant.invoice(to="ravi@example.org"))
+    run_account(tenant.account)
+    assert _check(smtp.messages[0][1])["From"].addresses[0].display_name == "Asha Studio"
 
 
 def test_confirmation_and_bulk_email_can_go_again_after_a_bounce(tenant, smtp):

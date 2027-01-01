@@ -292,6 +292,50 @@ def test_bounce_without_a_reason_shows_the_words_and_blocks_nobody(tenant, smtp)
     assert tenant.send(tenant.invoice(to="strict@example.org")).status_code == 200
 
 
+def test_spam_block_by_the_senders_own_server_is_explained():
+    """The report that Namecheap's hosting really sent, with another address."""
+    i = uuid4()
+    raw = f"""From: Mail Delivery System <Mailer-Daemon@premium334.web-hosting.com>
+Subject: Mail delivery failed: returning message to sender
+MIME-Version: 1.0
+Content-Type: multipart/report; report-type=delivery-status; boundary="b"
+
+--b
+Content-type: text/plain; charset=us-ascii
+
+This message was created automatically by mail delivery software.
+
+A message that you sent could not be delivered to one or more of its
+recipients. This is a permanent error. The following address(es) failed:
+
+  x@example.org
+    Message discarded as high-probability spam
+--b
+Content-type: message/delivery-status
+
+Reporting-MTA: dns; premium334.web-hosting.com
+
+Action: failed
+Final-Recipient: rfc822;x@example.org
+Status: 5.0.0
+
+--b
+Content-type: message/rfc822
+
+X-Clivoy-ID: {i}
+Subject: Your appointment
+
+Hi
+--b--
+""".replace("\n", "\r\n").encode()
+    b = parse(raw)
+    assert b.send_id == i and b.kind == "soft"  # the address is not blocked
+    assert b.detail.startswith("The sending mail server (premium334.web-hosting.com) stopped this email as spam.")
+    assert b.detail.endswith("Message discarded as high-probability spam")
+    far = parse(raw.replace(b"Status: 5.0.0", b"Remote-MTA: dns; mx.example.org\r\nStatus: 5.0.0"))
+    assert far.detail.startswith("The recipient\u2019s mail server (mx.example.org) refused this email as spam.")
+
+
 def test_address_is_unblocked_after_a_bounce_but_never_after_an_opt_out(tenant, smtp):
     inv = tenant.invoice(to="late@example.org")
     tenant.send(inv)
