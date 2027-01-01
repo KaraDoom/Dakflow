@@ -13,14 +13,14 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import and_, func, or_, select
 
-from .. import activity, bounces, domaincheck, invoicing, ledger, sender
+from .. import activity, bounces, domaincheck, invoicing, ledger, sender, tax
 from ..config import settings
 from ..errors import Problem
 from ..invoicing import Email, InvoiceIn
 from ..models import (Appointment, Batch, Business, Calendar, Invitation, Invoice, InvoiceFile, LedgerEntry, Payment, Send, SmtpAccount,
-                      Suppression)
+                      Suppression, TaxCounter)
 from ..net import IMAP_PORTS, SMTP_PORTS
-from ..render import invoice_url, make_file, pdf_name
+from ..render import invoice_url, make_file, pdf_name, tax_of, CURRENCIES
 from ..security import encrypt
 from ..tasks import send_account
 from ..timeutil import now, today
@@ -37,8 +37,8 @@ Key = Annotated[str, Field(min_length=8, max_length=80)]
 def dashboard(s: TenantDb, business_id: BusinessId):
     usage = usage_of(s, business_id)
     biz = s.get_one(Business, business_id)
-    unpaid, unpaid_total = s.execute(select(func.count(), func.coalesce(func.sum(Invoice.total), 0)).where(
-        Invoice.status == "sent", Invoice.payment_status == "unpaid")).one()
+    owed = s.execute(select(Invoice.currency, func.count(), func.sum(Invoice.total)).where(
+        Invoice.status == "sent", Invoice.payment_status == "unpaid").group_by(Invoice.currency).order_by(Invoice.currency)).all()
     counts = dict(s.execute(select(Invoice.status, func.count()).group_by(Invoice.status)).all())
     accounts = s.scalars(select(SmtpAccount).where(SmtpAccount.deleted_at.is_(None))).all()
     paused = s.scalar(select(func.count()).select_from(Batch).where(Batch.paused_reason != ""))
@@ -61,10 +61,11 @@ def dashboard(s: TenantDb, business_id: BusinessId):
                     "status": a.status} for a in s.scalars(coming.order_by(Appointment.starts_at).limit(5))],
         "timezone": calendar.timezone if calendar else "Asia/Kolkata",
         "unclear": s.scalar(select(func.count()).select_from(Send).where(Send.status == "unknown")),
-        "usage": usage, "unpaid": unpaid, "unpaid_total": f"{unpaid_total:.2f}", "counts": counts,
+        "usage": usage, "unpaid": sum(n for _, n, _ in owed),
+        "unpaid_totals": [{"currency": c, "total": f"{total:.2f}"} for c, _, total in owed], "counts": counts,
         "smtp_ready": any(a.status == "ok" for a in accounts), "smtp_count": len(accounts),
         "smtp_problem": next((a.label for a in accounts if a.status == "failed"), None),
-        "paused_batches": paused, "details_ready": bool(biz.address and (biz.upi_id or biz.payment_link)),
+        "paused_batches": paused, "details_ready": bool(biz.address and (biz.upi_id and biz.currency == "INR" or biz.payment_link)),
         "daily_limit": biz.daily_limit, "sent_today": sender.sent_today(s, Send.business_id, business_id),
         "recent": [_invoice_row(i) for i in recent],
     }
@@ -92,6 +93,27 @@ class SettingsIn(BaseModel):
     payment_link: str = Field(default="", max_length=500)
     invoice_prefix: str = Field(default="", max_length=12, pattern=r"^[A-Za-z0-9/_-]*$")
     next_invoice_number: int = Field(ge=1, le=99_999_999)
+    # Fields that are not sent stay as they are.
+    currency: str = "INR"
+    default_tax: Literal["tax", "gst"] = "tax"
+    gstin: str = Field(default="", max_length=40)
+    state_code: str = Field(default="", max_length=60)
+    tax_name: str = Field(default="Tax", max_length=30)
+    tax_number: str = Field(default="", max_length=40)
+    tax_invoice_prefix: str = Field(default="GST/", max_length=4, pattern=r"^[A-Za-z0-9/-]*$")
+    next_tax_invoice_number: int = Field(default=1, ge=1, le=999_999)
+    email_shows_tax: bool = False
+
+    @field_validator("currency")
+    @classmethod
+    def known_currency(cls, v):
+        if v not in CURRENCIES:
+            raise ValueError("Choose a currency from the list")
+        return v
+
+    _gstin = field_validator("gstin")(lambda v: tax.read_gstin(v))
+    _state = field_validator("state_code")(lambda v: tax.read_state(v, "State"))
+    _tax_name = field_validator("tax_name")(lambda v: " ".join(v.split()) or "Tax")
 
     @field_validator("upi_id")
     @classmethod
@@ -113,15 +135,34 @@ class SettingsIn(BaseModel):
 @router.get("/settings")
 def get_settings(s: TenantDb, business_id: BusinessId):
     biz = s.get_one(Business, business_id)
-    return {k: getattr(biz, k) for k in SettingsIn.model_fields} | {
+    year = tax.tax_year(today())
+    counter = s.get(TaxCounter, (business_id, year))
+    return {k: getattr(biz, k) for k in SettingsIn.model_fields if k != "next_tax_invoice_number"} | {
+        "next_tax_invoice_number": counter.next_number if counter else 1, "tax_year": year, "gst_rates": tax.gst_rates(),
+        "currencies": [{"code": k, "name": v[0]} for k, v in CURRENCIES.items()],
         "has_logo": s.scalar(select(Business.logo.is_not(None)).where(Business.id == business_id))}
 
 
 @router.put("/settings")
 def save_settings(data: SettingsIn, s: TenantDb, business_id: BusinessId):
     biz = ledger.lock_business(s, business_id)
-    for k, v in data.model_dump().items():
+    values = data.model_dump(exclude_unset=True)
+    number = values.pop("next_tax_invoice_number", None)
+    for k, v in values.items():
         setattr(biz, k, v.strip() if isinstance(v, str) else v)
+    if biz.gstin:
+        if "state_code" in values and biz.state_code and biz.state_code != biz.gstin[:2]:
+            raise Problem(f"This GSTIN belongs to {tax.STATES[biz.gstin[:2]]}. Choose the same state.", field="state_code")
+        biz.state_code = biz.gstin[:2]
+    if biz.default_tax == "gst" and not biz.gstin:
+        raise Problem("Only a business with a GSTIN can charge GST. Add your GSTIN first.", field="gstin")
+    if biz.default_tax == "gst" and biz.currency != "INR":
+        raise Problem("GST invoices must be in rupees. Choose plain tax, or Indian rupee.", field="currency")
+    # Countries such as Australia also have a GST. In rupees the name would get around the Indian rules.
+    if re.search(r"[CSI]GST|UTGST" + ("|GST" if biz.currency == "INR" else ""), biz.tax_name, re.I):
+        raise Problem("To charge GST, choose GST as the tax type. Use another name for plain tax.", field="tax_name")
+    if number:
+        invoicing.tax_counter(s, business_id, tax.tax_year(today())).next_number = number
     activity.record(s, "customer", "Business settings changed", "", business_id)
     s.commit()
     return {"ok": True}
@@ -329,7 +370,7 @@ def like(q: str) -> str:
 def _invoice_row(i: Invoice) -> dict:
     return {"id": i.id, "number": i.number, "status": i.status, "payment_status": i.payment_status,
             "client_name": i.client_name, "client_email": i.client_email, "issue_date": i.issue_date,
-            "due_date": i.due_date, "total": i.total, "taken_down": i.taken_down_at is not None}
+            "due_date": i.due_date, "total": i.total, "currency": i.currency, "taken_down": i.taken_down_at is not None}
 
 
 @router.get("/invoices")
@@ -378,7 +419,10 @@ def invoice_get(id: UUID, s: TenantDb):
     return _invoice_row(i) | {
         "client_address": i.client_address, "notes": i.notes, "paid_on": i.paid_on,
         "items": [{"description": x.description, "quantity": x.quantity, "unit_price": x.unit_price,
-                   "amount": x.amount} for x in i.items],
+                   "amount": x.amount, "hsn": x.hsn, "tax_rate": tax.nice_rate(x.tax_rate or 0)} for x in i.items],
+        "client_tax_id": i.client_tax_id, "place_of_supply": i.place_of_supply, "reverse_charge": i.reverse_charge,
+        "tax_type": i.tax_kind,
+        "prices_include_tax": i.prices_include_tax, "tax": tax_of(i),
         "url": invoice_url(i) if any(x.status not in NEVER_SENT for x in sends) and not i.taken_down_at else None,
         "sends": [send_row(x, i.number) for x in sends],
         "can_edit": i.status in ("draft", "failed") and all(x.status in NEVER_SENT for x in sends),
@@ -388,8 +432,7 @@ def invoice_get(id: UUID, s: TenantDb):
 
 @router.put("/invoices/{id}")
 def invoice_update(id: UUID, data: InvoiceIn, s: TenantDb, business_id: BusinessId):
-    ledger.lock_business(s, business_id)
-    invoicing.update(s, find(s, Invoice, id), data)
+    invoicing.update(s, ledger.lock_business(s, business_id), find(s, Invoice, id), data)
     s.commit()
     return {"ok": True}
 
@@ -451,8 +494,12 @@ def invoice_send(data: SendIn, s: TenantDb, business_id: BusinessId):
 def csv_sample():
     out = io.StringIO()
     w = csvlib.writer(out)
-    w.writerow(["Client name", "Client email", "Client address", "Description", "Quantity", "Price", "Invoice date", "Due date", "Notes"])
-    w.writerow(["Example Client", "client@example.com", "Pune", "Website design", "1", "15000", "01/01/2027", "15/01/2027", "Thank you"])
+    w.writerow(["Client name", "Client email", "Client address", "Description", "Quantity", "Price", "Invoice date", "Due date", "Notes",
+                "Tax rate (%)", "Prices include tax", "Client tax number", "CGST (%)", "SGST (%)", "IGST (%)", "Place of supply", "HSN/SAC", "Reverse charge"])
+    w.writerow(["Example Client", "client@example.com", "Pune", "Website design", "1", "15000", "01/01/2027", "15/01/2027", "Thank you",
+                "", "", "", "", "", "", "", "", ""])
+    w.writerow(["Client With Tax", "accounts@example.com", "12 Sample Road", "Website design", "1", "15000", "01/01/2027", "15/01/2027", "",
+                "10", "no", "", "", "", "", "", "", ""])
     return Response("\ufeff" + out.getvalue(), media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="dakflow-sample.csv"'})
 
@@ -465,7 +512,7 @@ def csv_file(file: UploadFile, fields: dict) -> dict:
     headers, rows = invoicing.read_csv(content)
     return {"content": content, "headers": headers, "rows": len(rows), "sample": rows[:3],
             "mapping": invoicing.guess_mapping(headers, fields),
-            "fields": [{"name": k, "label": v[0], "required": v[1]} for k, v in fields.items()]}
+            "fields": [{"name": k, "label": v[0], "required": v[1], "tax": k in invoicing.TAX_FIELDS} for k, v in fields.items()]}
 
 
 @router.post("/csv/read")
@@ -484,20 +531,22 @@ class CsvCreate(CsvIn):
 
 
 @router.post("/csv/preview")
-def csv_preview(data: CsvIn, s: TenantDb):
-    rows = invoicing.preview(data.content, data.mapping)
+def csv_preview(data: CsvIn, s: TenantDb, business_id: BusinessId):
+    biz = s.get_one(Business, business_id)
+    rows = invoicing.preview(data.content, data.mapping, biz)
     good = [r["data"] for r in rows if r["data"]]
     blocked = set(s.scalars(select(Suppression.email).where(Suppression.email.in_({d.client_email for d in good}))))
-    return {"total": f"{sum(sum(i.amount for i in d.items) for d in good):.2f}",
+    return {"currency": biz.currency, "total": f"{sum(r['result'].total for r in rows if r['data']):.2f}",
             "rows": [{"row": r["row"], "errors": r["errors"]} | ({
                 "client_name": d.client_name, "client_email": d.client_email, "description": d.items[0].description,
-                "issue_date": d.issue_date, "due_date": d.due_date, "total": f"{d.items[0].amount:.2f}",
+                "issue_date": d.issue_date, "due_date": d.due_date, "total": f"{r['result'].total:.2f}",
+                "tax_rate": tax.nice_rate(d.items[0].tax_rate),
                 "blocked": d.client_email in blocked} if (d := r["data"]) else {}) for r in rows]}
 
 
 @router.post("/csv/create")
 def csv_create(data: CsvCreate, s: TenantDb, business_id: BusinessId):
-    rows = invoicing.preview(data.content, data.mapping)
+    rows = invoicing.preview(data.content, data.mapping, s.get_one(Business, business_id))
     good = [r["data"] for r in rows if r["data"]]
     if len(good) < len(rows) and not data.skip_errors:
         raise Problem("Some rows have errors. Fix them, or choose to skip them.")

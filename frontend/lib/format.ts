@@ -1,10 +1,14 @@
 /** Money arrives as text and is never turned into a float. */
-export function money(value: string): string {
+export function money(value: string, currency = "INR"): string {
+  if (currency !== "INR") { const [a, b = "00"] = value.split("."); return `${symbol(currency)}${a.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${b.padEnd(2, "0")}`; }
   const [whole, paise = "00"] = value.split(".");
   const tail = whole.slice(-3);
   const head = whole.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",");
   return `₹${head ? head + "," : ""}${tail}.${paise.padEnd(2, "0")}`;
 }
+/** Currencies without their own sign here show their code, such as "AED 120.00". The server has the same list. */
+const SYMBOLS: Record<string, string> = { INR: "₹", USD: "$", EUR: "€", GBP: "£", AUD: "A$", BRL: "R$", CAD: "CA$", HKD: "HK$", MXN: "MX$", NZD: "NZ$", SGD: "S$" };
+export const symbol = (currency: string) => SYMBOLS[currency] ?? `${currency} `;
 /** Prices without .00, for plans. */
 export const price = (value: string) => money(value).replace(/\.00$/, "");
 

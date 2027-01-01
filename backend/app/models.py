@@ -41,10 +41,32 @@ class Business(Base):
     logo: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     invoice_prefix: Mapped[str] = mapped_column(default="INV-")
     next_invoice_number: Mapped[int] = mapped_column(Integer, default=1)
+    gstin: Mapped[str] = mapped_column(String(15), default="")
+    state_code: Mapped[str] = mapped_column(String(2), default="")
+    currency: Mapped[str] = mapped_column(String(3), default="INR")
+    default_tax: Mapped[str] = mapped_column(String(3), default="tax")
+    # For plain tax: what it is called, and the tax number of the business.
+    tax_name: Mapped[str] = mapped_column(default="Tax")
+    tax_number: Mapped[str] = mapped_column(default="")
+    tax_invoice_prefix: Mapped[str] = mapped_column(String(4), default="GST/")
+    email_shows_tax: Mapped[bool] = mapped_column(default=False)
     status: Mapped[str] = mapped_column(String(20), default="active")
     daily_limit: Mapped[int]
     created_at: Mapped[datetime] = now_col()
-    __table_args__ = (CheckConstraint("status in ('active','suspended')"),)
+    __table_args__ = (
+        CheckConstraint("status in ('active','suspended')"),
+        CheckConstraint("gstin = '' OR state_code = left(gstin, 2)", name="businesses_gstin_state"),
+        CheckConstraint("default_tax = 'tax' OR (default_tax = 'gst' AND gstin <> '' AND currency = 'INR')",
+                        name="businesses_default_tax"),
+    )
+
+
+class TaxCounter(Base):
+    """The next GST tax invoice number of a business, for each financial year."""
+    __tablename__ = "tax_counters"
+    business_id: Mapped[UUID] = mapped_column(ForeignKey("businesses.id"), primary_key=True)
+    tax_year: Mapped[str] = mapped_column(String(5), primary_key=True)
+    next_number: Mapped[int] = mapped_column(default=1)
 
 
 class User(Base):
@@ -217,6 +239,20 @@ class SmtpAccount(Base):
     __table_args__ = (UniqueConstraint("business_id", "id"),)
 
 
+# The database checks these too, so a mistake in the code cannot save a wrong tax invoice.
+INVOICE_TAX_RULES = {
+    "invoices_tax_kind": "tax_kind in ('','tax','gst')",
+    "invoices_tax_number_length": "tax_kind <> 'gst' OR char_length(number) <= 16",
+    "invoices_gst_details": "tax_kind <> 'gst' OR (currency = 'INR' AND tax_year <> '' AND char_length(seller_tax_id) = 15 "
+                            "AND seller_state <> '' AND place_of_supply <> '')",
+    "invoices_tax_sum": "CASE WHEN tax_kind = '' THEN num_nonnulls(taxable_total, cgst_total, sgst_total, igst_total, other_tax_total) = 0 "
+                        "ELSE num_nulls(taxable_total, cgst_total, sgst_total, igst_total, other_tax_total) = 0 "
+                        "AND cgst_total = sgst_total AND (cgst_total = 0 OR igst_total = 0) "
+                        "AND total = taxable_total + CASE WHEN reverse_charge THEN 0 "
+                        "ELSE cgst_total + sgst_total + igst_total + other_tax_total END END",
+}
+
+
 class Invoice(Base):
     __tablename__ = "invoices"
     id: Mapped[UUID] = pk()
@@ -232,6 +268,22 @@ class Invoice(Base):
     due_date: Mapped[date | None] = mapped_column(Date)
     notes: Mapped[str] = mapped_column(default="")
     total: Mapped[Decimal]
+    currency: Mapped[str] = mapped_column(String(3), default="INR")
+    # Tax. All of it stays empty on an invoice without tax. The seller's details are kept from when it was saved.
+    tax_kind: Mapped[str] = mapped_column(String(3), default="")
+    tax_name: Mapped[str] = mapped_column(default="")
+    tax_year: Mapped[str] = mapped_column(String(5), default="")
+    seller_tax_id: Mapped[str] = mapped_column(default="")
+    seller_state: Mapped[str] = mapped_column(String(2), default="")
+    client_tax_id: Mapped[str] = mapped_column(default="")
+    place_of_supply: Mapped[str] = mapped_column(String(2), default="")
+    reverse_charge: Mapped[bool] = mapped_column(default=False)
+    prices_include_tax: Mapped[bool] = mapped_column(default=False)
+    taxable_total: Mapped[Decimal | None]
+    cgst_total: Mapped[Decimal | None]
+    sgst_total: Mapped[Decimal | None]
+    igst_total: Mapped[Decimal | None]
+    other_tax_total: Mapped[Decimal | None]
     public_token: Mapped[str] = mapped_column(unique=True)
     taken_down_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = now_col()
@@ -243,6 +295,9 @@ class Invoice(Base):
         CheckConstraint("status in ('draft','queued','sent','failed','unknown')"),
         CheckConstraint("payment_status in ('unpaid','paid')"),
         CheckConstraint("total >= 0"),
+        *(CheckConstraint(rule, name=name) for name, rule in INVOICE_TAX_RULES.items()),
+        Index("invoices_tax_number", "business_id", "tax_year", "number", unique=True,
+              postgresql_where=text("tax_kind = 'gst'")),
     )
 
 
@@ -255,7 +310,14 @@ class InvoiceItem(Base):
     description: Mapped[str]
     quantity: Mapped[Decimal] = mapped_column(Numeric(12, 3))
     unit_price: Mapped[Decimal]
-    amount: Mapped[Decimal]
+    amount: Mapped[Decimal]  # quantity × price, as typed
+    hsn: Mapped[str] = mapped_column(String(8), default="")
+    tax_rate: Mapped[Decimal | None] = mapped_column(Numeric(6, 3))
+    taxable: Mapped[Decimal | None]
+    cgst: Mapped[Decimal | None]
+    sgst: Mapped[Decimal | None]
+    igst: Mapped[Decimal | None]
+    other_tax: Mapped[Decimal | None]
     __table_args__ = (
         ForeignKeyConstraint(["business_id", "invoice_id"], ["invoices.business_id", "invoices.id"], ondelete="CASCADE"),
         Index("invoice_items_invoice", "invoice_id"),
@@ -502,7 +564,7 @@ TENANT_TABLES = {
     "invoice_items": "business_id", "invoice_files": "business_id", "batches": "business_id", "sends": "business_id",
     "suppressions": "business_id", "request_keys": "business_id",
     "calendars": "business_id", "services": "business_id", "blocked_dates": "business_id", "appointments": "business_id",
-    "invitations": "business_id", "rsvps": "business_id",
+    "invitations": "business_id", "rsvps": "business_id", "tax_counters": "business_id",
 }
 # Tables a customer session must never read.
 SYSTEM_TABLES = ["users", "admins", "auth_tokens", "sessions", "applications", "abuse_reports", "activity"]

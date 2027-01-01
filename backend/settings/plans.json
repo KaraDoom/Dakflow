@@ -8,6 +8,7 @@
   "yearly_months_charged": 10,
   "extra": {"price": "149.00", "emails": 500},
   "smtp_setup_price": "2999.00",
+  "gst_rates": ["0", "0.25", "1.5", "3", "5", "12", "18", "40"],
   "limits": {
     "new_account_daily_emails": 50,
     "warn_percent": 80,

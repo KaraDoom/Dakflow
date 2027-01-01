@@ -33,7 +33,7 @@ export default function Home() {
           <ol className="steps">{steps.map(([done, text, href, action]) => <li key={text}><span className={done ? "muted" : ""}>{text}</span>{done ? <span className="status status--good">Done</span> : <Link className="btn" href={href}>{action}</Link>}</li>)}</ol>
         </section>}
         <dl className="facts facts--big">
-          <div><dt>Waiting for payment</dt><dd>{money(d.unpaid_total)}</dd><dd className="sub">{count(d.unpaid)} {d.unpaid === 1 ? "invoice" : "invoices"}</dd></div>
+          <div><dt>Waiting for payment</dt><dd>{d.unpaid_totals.map((x: any) => money(x.total, x.currency)).join(" + ") || money("0")}</dd><dd className="sub">{count(d.unpaid)} {d.unpaid === 1 ? "invoice" : "invoices"}</dd></div>
           <div><dt>Emails left</dt><dd>{d.usage.plan_name ? count(d.usage.left) : "No plan"}</dd><dd className="sub">{count(d.sent_today)} of {count(d.daily_limit)} sent today</dd></div>
         </dl>
         {(!d.usage.plan_name || d.usage.warn || d.usage.left === 0) && <Meter usage={d.usage} />}

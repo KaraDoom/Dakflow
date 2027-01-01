@@ -21,7 +21,7 @@ export default function Upload() {
       const blocked = good.filter((r) => r.blocked).length;
       const create = () => run(async () => { const r = await api("POST", "/csv/create", { ...body, key, skip_errors: true }); renew(); setIds(r.ids); });
       return <>
-        <p><strong>{count(good.length)}</strong> of {count(preview.rows.length)} rows are ready, {money(preview.total)} in total.</p>
+        <p><strong>{count(good.length)}</strong> of {count(preview.rows.length)} rows are ready, {money(preview.total, preview.currency)} in total.</p>
         <BadRows rows={bad} />
         {blocked > 0 && <Note kind="warn"><span>{count(blocked)} {blocked === 1 ? "client has" : "clients have"} opted out or bounced before. Their drafts can be created, but not emailed.</span></Note>}
         <ErrorNote error={error} />
@@ -30,7 +30,7 @@ export default function Upload() {
           <Table caption="Rows that are ready" rows={good.map((r) => ({ ...r, id: r.row }))} columns={[
             { label: "Client", main: true, cell: (r: any) => <>{r.client_name}<span className="sub">{r.client_email}</span></> },
             { label: "Description", cell: (r: any) => r.description }, { label: "Date", cell: (r: any) => date(r.issue_date) },
-            { label: "Due", cell: (r: any) => date(r.due_date) }, { label: "Total", right: true, cell: (r: any) => <span className="fig">{money(r.total)}</span> }]} /></section>}
+            { label: "Due", cell: (r: any) => date(r.due_date) }, { label: "Tax", right: true, cell: (r: any) => r.tax_rate === "0" ? "None" : `${r.tax_rate}%` }, { label: "Total", right: true, cell: (r: any) => <span className="fig">{money(r.total, preview.currency)}</span> }]} /></section>}
       </>;
     }}</CsvSteps>
   </>;
