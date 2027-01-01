@@ -9,11 +9,16 @@
 {{ body }}
 {% endif %}
 
+{% if url %}
 {{ button }}:
 {{ url }}
 
+{% endif %}
 {{ business }}
 {{ contact }}
+{% if address %}
+{{ address }}
+{% endif %}
 
 To stop emails from {{ business }}: {{ optout }}
 {% endautoescape %}

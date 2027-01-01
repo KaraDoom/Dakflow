@@ -14,11 +14,11 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import object_session
 
-from .. import activity, bounces, domaincheck, invoicing, ledger, pace, providers, sender, tax
+from .. import activity, bulk, bounces, domaincheck, invoicing, ledger, pace, providers, sender, tax
 from ..config import settings
 from ..errors import Problem
 from ..invoicing import Email, InvoiceIn
-from ..models import (Appointment, Batch, Business, Calendar, Invitation, Invoice, InvoiceFile, LedgerEntry, Payment, Proposal, ProposalVersion, Send, Service, SmtpAccount,
+from ..models import (Appointment, Batch, Business, Calendar, Invitation, Mailing, Invoice, InvoiceFile, LedgerEntry, Payment, Proposal, ProposalVersion, Send, Service, SmtpAccount,
                       Suppression, TaxCounter)
 from ..net import IMAP_PORTS, SMTP_PORTS
 from ..render import invoice_url, make_file, pdf_name, tax_of, CURRENCIES
@@ -427,9 +427,9 @@ def invoice_create(data: CreateInvoice, s: TenantDb, business_id: BusinessId):
 
 
 def send_row(x: Send, about: str = "") -> dict:
-    """`about` is the invoice number, the service, or the title of the invitation or proposal."""
+    """`about` is the invoice number, the service, the title of the invitation or proposal, or the subject."""
     return {"id": x.id, "batch_id": x.batch_id, "kind": x.kind, "about": about, "to": x.to_email,
-            "about_id": x.proposal_version.proposal_id if x.proposal_version_id else x.invoice_id or x.appointment_id or x.invitation_id,
+            "about_id": x.proposal_version.proposal_id if x.proposal_version_id else x.invoice_id or x.appointment_id or x.invitation_id or x.mailing_id,
             "status": x.status, "code": x.server_code, "response": x.server_response, "attempts": x.attempts,
             "not_before": x.not_before if x.status == "queued" else None, "hold": sender.waiting_for(object_session(x), x),
             "at": x.finished_at or x.claimed_at or x.created_at, "bounced_at": x.bounced_at,
@@ -525,6 +525,7 @@ class SendIn(BaseModel):
 @router.post("/invoices/send")
 def invoice_send(data: SendIn, s: TenantDb, business_id: BusinessId):
     def make():
+        bulk.allowed(s.get_one(Business, business_id), len(data.invoice_ids))
         batch = invoicing.queue(s, s.get_one(Business, business_id), _account(s, data.smtp_account_id), data.invoice_ids)
         activity.record(s, "customer", "Emails queued", f"{batch.size} invoices", business_id)
         return {"batch_id": str(batch.id), "queued": batch.size}
@@ -605,14 +606,15 @@ def csv_create(data: CsvCreate, s: TenantDb, business_id: BusinessId):
 
 # --- Email activity -----------------------------------------------------------------------
 
-SUBJECT = func.coalesce(Invoice.number, Appointment.service_name, Invitation.title, ProposalVersion.title)
+SUBJECT = func.coalesce(Invoice.number, Appointment.service_name, Invitation.title, ProposalVersion.title, Mailing.subject)
 
 
 def _with_subject(query):
     return (query.outerjoin(Invoice, Invoice.id == Send.invoice_id)
             .outerjoin(Appointment, Appointment.id == Send.appointment_id)
             .outerjoin(Invitation, Invitation.id == Send.invitation_id)
-            .outerjoin(ProposalVersion, ProposalVersion.id == Send.proposal_version_id))
+            .outerjoin(ProposalVersion, ProposalVersion.id == Send.proposal_version_id)
+            .outerjoin(Mailing, Mailing.id == Send.mailing_id))
 
 
 @router.get("/emails")

@@ -20,9 +20,11 @@ log = logging.getLogger(__name__)
 SESSION_LIFE = timedelta(days=7)
 ADMIN_SESSION_LIFE = timedelta(hours=12)
 OPENED_LIFE = timedelta(hours=2)  # the admin in a customer's account
-# Features the admin can turn off for a business, and the first part of their addresses.
+# Features the admin can turn off for a business, and the start of their addresses. "booking" and "bulk" are also
+# checked where a page is opened to clients and where many emails are queued.
 FEATURES = {"proposals": ("proposals",), "invoices": ("invoices", "csv"),
-            "appointments": ("appointments", "calendar", "services", "blocked-dates"), "invitations": ("invitations",)}
+            "appointments": ("appointments", "calendar", "services", "blocked-dates"), "booking": (),
+            "invitations": ("invitations",), "bulk": ("mailings", "csv", "appointments/csv")}
 
 
 @lru_cache
@@ -84,8 +86,8 @@ def current_business(request: Request, df_session: Annotated[str | None, Cookie(
                                         .where(User.id == row.user_id)).one()
     if status != "active" and request.method != "GET":
         raise Problem("Your account is suspended. You can view your records, but not make changes.", 403)
-    part = request.url.path.removeprefix("/api/").split("/")[0]
-    if request.method != "GET" and any(part in FEATURES[f] for f in off):
+    path = request.url.path.removeprefix("/api/") + "/"
+    if request.method != "GET" and any(path.startswith(f"{start}/") for f in off for start in FEATURES[f]):
         raise Problem("This is turned off for your account. Contact us.", 403)
     request.state.by_admin = row.admin_id is not None
     return business_id

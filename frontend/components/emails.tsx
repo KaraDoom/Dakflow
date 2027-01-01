@@ -4,9 +4,9 @@ import { Button, Confirm, ErrorNote, Status } from "@/components/ui";
 import { api, useAction } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 
-const KIND: Record<string, string> = { booking: "Confirmation", change: "New time", cancel: "Cancellation", kept: "Time not changed", reminder: "Reminder", invitation: "Invitation", proposal: "Proposal" };
+const KIND: Record<string, string> = { booking: "Confirmation", change: "New time", cancel: "Cancellation", kept: "Time not changed", reminder: "Reminder", invitation: "Invitation", proposal: "Proposal", mailing: "Bulk email" };
 export const emailName = (x: any) => x.kind === "invoice" ? `Invoice ${x.about}`.trim() : `${KIND[x.kind]}${x.about ? `: ${x.about}` : ""}`;
-export const emailPage = (x: any) => `/app/${x.kind === "invoice" ? "invoices" : x.kind === "invitation" ? "invitations" : x.kind === "proposal" ? "proposals" : "appointments"}/${x.about_id}`;
+export const emailPage = (x: any) => `/app/${x.kind === "invoice" ? "invoices" : x.kind === "invitation" ? "invitations" : x.kind === "proposal" ? "proposals" : x.kind === "mailing" ? "bulk" : "appointments"}/${x.about_id}`;
 
 /** What the server really said. "Accepted" is never shown as "delivered". */
 export function EmailResult({ send: x, onChange }: { send: any; onChange: () => void }) {

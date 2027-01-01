@@ -46,7 +46,7 @@ def calendar(s: TenantDb, business_id: BusinessId):
     return {
         "enabled": c.enabled, "timezone": c.timezone, "smtp_account_id": c.smtp_account_id, "hours": c.hours,
         "url": f"{settings().public_url}/b/{c.public_token}", "taken_down": c.taken_down_at is not None,
-        "captcha_ready": live().captcha_ready,
+        "captcha_ready": live().captcha_ready and "booking" not in s.get_one(Business, business_id).features_off,
         "services": [{"id": x.id, "name": x.name, "minutes": x.minutes, "active": x.active}
                      for x in s.scalars(select(Service).order_by(Service.active.desc(), Service.created_at))],
         "blocked": [{"day": b.day, "note": b.note} for b in s.scalars(
@@ -297,7 +297,7 @@ def _open_calendar(s, token: str) -> tuple[Calendar, Business]:
 
 
 def _is_open(c: Calendar, biz: Business) -> bool:
-    return c.enabled and biz.status == "active" and "appointments" not in biz.features_off and live().captcha_ready
+    return c.enabled and biz.status == "active" and not {"appointments", "booking"} & set(biz.features_off) and live().captcha_ready
 
 
 def _business(biz: Business) -> dict:

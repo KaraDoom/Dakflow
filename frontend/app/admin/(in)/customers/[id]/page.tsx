@@ -40,10 +40,10 @@ function Details({ d, reload }: { d: any; reload: () => Promise<void> }) {
         <h2>Usage</h2><Meter usage={d.usage} />
         <h2>Features</h2>
         <ul className="steps">{FEATURES.map(([k, name]) => <li key={k}><span>{name}<span className="sub">{d.features[k] ? "On" : "Off"}</span></span>
-          {d.features[k] ? <Confirm danger busy={act.busy} label="Turn off" question={`They cannot use ${name.toLowerCase()}. Nothing is deleted.`} yes="Turn off" onYes={() => change({ features: { [k]: false } }, `${name} turned off.`)} />
+          {d.features[k] ? <Confirm danger busy={act.busy} label="Turn off" question={STOPS[k] ?? `They cannot use ${name.toLowerCase()}. Nothing is deleted.`} yes="Turn off" onYes={() => change({ features: { [k]: false } }, `${name} turned off.`)} />
             : <Button busy={act.busy} onClick={() => change({ features: { [k]: true } }, `${name} turned on.`)}>Turn on</Button>}</li>)}
           <li><span className="wrap">Online booking<span className="sub">{d.booking.open ? <a href={d.booking.url} target="_blank" rel="noreferrer">Open to clients</a> : `Closed. ${WHY[d.booking.missing[0]]}`}</span></span>
-            {d.booking.missing[0] === "keys" ? <Link className="btn" href="/admin/set-up">Set it up</Link> : ["service", "customer"].includes(d.booking.missing[0]) || d.booking.open ? <Button busy={act.busy} onClick={() => open("/app/appointments/settings")}>Booking settings</Button>
+            {d.booking.missing[0] === "booking_off" ? <Button busy={act.busy} onClick={() => change({ features: { booking: true } }, "Online booking turned on.")}>Turn on</Button> : d.booking.missing[0] === "keys" ? <Link className="btn" href="/admin/set-up">Set it up</Link> : ["service", "customer"].includes(d.booking.missing[0]) || d.booking.open ? <><Button busy={act.busy} onClick={() => open("/app/appointments/settings")}>Booking settings</Button><Confirm danger busy={act.busy} label="Turn off" question={STOPS.booking} yes="Turn off" onYes={() => change({ features: { booking: false } }, "Online booking turned off.")} /></>
               : d.booking.missing[0] === "taken_down" && <Link className="btn" href="/admin/abuse">Abuse reports</Link>}</li></ul>
         <h2>Daily sending limit</h2>
         <form className="stack" onSubmit={(e) => { e.preventDefault(); change({ daily_limit: limit === "" ? null : Number(limit) }, "Daily limit saved."); }}>
@@ -60,8 +60,10 @@ function Details({ d, reload }: { d: any; reload: () => Promise<void> }) {
     </div></>;
 }
 
-const FEATURES: [string, string][] = [["proposals", "Proposals"], ["invoices", "Invoices"], ["appointments", "Appointments"], ["invitations", "Invitations"]];
-const WHY: Record<string, string> = { keys: "The Cloudflare keys are missing in Set-up.", off: "Appointments are turned off.", suspended: "The account is suspended.", taken_down: "You took the page down.",
+const FEATURES: [string, string][] = [["proposals", "Proposals"], ["invoices", "Invoices"], ["appointments", "Appointments"], ["invitations", "Invitations"], ["bulk", "Bulk sending"]];
+/** What stops when it is off. Nothing is deleted. */
+const STOPS: Record<string, string> = { bulk: "They can only send one at a time, without file uploads.", booking: "Clients cannot book by themselves." };
+const WHY: Record<string, string> = { keys: "The Cloudflare keys are missing in Set-up.", off: "Appointments are turned off.", booking_off: "You turned it off.", suspended: "The account is suspended.", taken_down: "You took the page down.",
   service: "They have not added a service.", customer: "It is not switched on in their booking settings." };
 const SECURITY: Record<string, string> = { ssl: "SSL", starttls: "STARTTLS", none: "none" };
 

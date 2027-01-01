@@ -185,7 +185,8 @@ After a change in the file, run the update command again, or push to GitHub if t
 - Each business has one currency, set in Settings. The UPI button and code appear on rupee invoices only.
 - Customers connect with a server name and password (SMTP) on port 465, 587 or 2525. Gmail needs an app password. Microsoft 365 is not promised.
 - "Accepted by server" does not mean delivered. If a result is unclear, Clivoy asks the customer and does not send again.
-- An address sends one email every 5 to 20 seconds, so 50 emails take about 10 minutes. Appointment reminders go first, then other appointment emails.
+- An address sends one email every 5 to 20 seconds, so 50 emails take about 10 minutes. Appointment reminders go first, then other appointment emails. Bulk emails go last.
+- **Bulk sending** sends one email to up to 500 people at a time. Each person gets their own email with a link to stop more of them, and it counts in the plan and the daily limit. You can turn it off for a customer in the admin panel.
 - An address can send 10 emails a day until its SPF, DKIM and DMARC checks pass. **Email accounts** shows the customer what to add.
 - After that it starts at 50 a day and grows to 500 while few emails bounce. It grows only if the bounce inbox is connected. Free addresses, such as gmail.com, stop at 100.
 - You can set a fixed number for a customer in the admin panel. It then counts for every address, also before the checks pass. Leave it empty for automatic. These numbers are in `backend/settings/plans.json`.
@@ -212,7 +213,7 @@ cd backend && python -m venv .venv && . .venv/bin/activate && pip install -r req
 Browser tests need Playwright and a fresh test copy (part 2, with the admin's password link still unused):
 
 ```
-SMTP_HOST=mailpit node e2e/phase1.mjs && SMTP_HOST=mailpit node e2e/phase2.mjs && node e2e/proposals.mjs && node e2e/tax.mjs && SMTP_HOST=mailpit node e2e/timezones.mjs && SMTP_HOST=mailpit node e2e/admin.mjs && node e2e/screens.mjs
+SMTP_HOST=mailpit node e2e/phase1.mjs && SMTP_HOST=mailpit node e2e/phase2.mjs && node e2e/proposals.mjs && node e2e/tax.mjs && SMTP_HOST=mailpit node e2e/timezones.mjs && SMTP_HOST=mailpit node e2e/admin.mjs && SMTP_HOST=mailpit node e2e/bulk.mjs && node e2e/screens.mjs
 ```
 
 `e2e/website.mjs` checks the website without the app: `cd frontend && VERCEL=1 npm run build && VERCEL=1 npx next start -p 3100`, then `node e2e/website.mjs`.

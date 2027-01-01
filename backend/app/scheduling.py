@@ -293,7 +293,7 @@ def save_calendar(s, c: Calendar, d: CalendarIn) -> None:
             sender.usable_account(s, d.smtp_account_id)
         if d.enabled and not s.scalar(select(Service.id).where(Service.business_id == c.business_id, Service.active).limit(1)):
             raise Problem("Add a service first.")
-        if d.enabled and not live().captcha_ready:
+        if d.enabled and not (live().captcha_ready and "booking" not in s.get_one(Business, c.business_id).features_off):
             raise Problem("Online booking is not switched on yet. Contact us.", 409)
         c.enabled, c.smtp_account_id = d.enabled, d.smtp_account_id
     c.hours = hours

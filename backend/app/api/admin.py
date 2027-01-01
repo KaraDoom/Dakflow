@@ -362,7 +362,7 @@ def _booking(s, b: Business) -> dict:
     c = s.get(Calendar, b.id)
     services_ready = s.scalar(select(Service.id).where(Service.business_id == b.id, Service.active).limit(1)) is not None
     missing = [what for what, wrong in (
-        ("keys", not services.live().captcha_ready), ("off", "appointments" in b.features_off), ("suspended", b.status != "active"),
+        ("keys", not services.live().captcha_ready), ("off", "appointments" in b.features_off), ("booking_off", "booking" in b.features_off), ("suspended", b.status != "active"),
         ("taken_down", bool(c and c.taken_down_at)), ("service", not services_ready), ("customer", not (c and c.enabled))) if wrong]
     return {"open": not missing, "missing": missing, "url": f"{settings().public_url}/b/{c.public_token}" if c and not missing else None}
 

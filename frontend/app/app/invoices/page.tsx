@@ -9,7 +9,7 @@ import { count } from "@/lib/format";
 const FILTERS = [["", "All invoices"], ["draft", "Drafts"], ["queued", "Queued"], ["sent", "Sent"], ["failed", "Failed"], ["unknown", "Unclear"], ["unpaid", "Unpaid"], ["paid", "Paid"]];
 
 export default function Invoices() {
-  const q = useQuery(), list = useApi(`/invoices?${q.string}`, 20000);
+  const q = useQuery(), me = useApi("/me"), list = useApi(`/invoices?${q.string}`, 20000);
   const [chosen, choose] = useState(new Set<string>()), [sending, setSending] = useState(false), [done, setDone] = useState("");
   const [text, setText] = useState(q.get("q"));
   useEffect(() => { const t = setTimeout(() => { if (text !== q.get("q")) q.set({ q: text }); }, 350); return () => clearTimeout(t); }, [text]);
@@ -17,7 +17,7 @@ export default function Invoices() {
   const filtered = !!(q.get("q") || q.get("status"));
   const toggle = (id: string) => { const next = new Set(chosen); next.delete(id) || next.add(id); choose(next); };
   return <>
-    <Head title="Invoices"><Link className="btn" href="/app/invoices/upload">Upload CSV</Link><Link className="btn btn--main" href="/app/invoices/new">Create invoice</Link></Head>
+    <Head title="Invoices">{me.data && !me.data.features_off.includes("bulk") && <Link className="btn" href="/app/invoices/upload">Upload CSV</Link>}<Link className="btn btn--main" href="/app/invoices/new">Create invoice</Link></Head>
     <div className="filters">
       <Field label="Search"><input type="search" name="q" placeholder="Number, client or email" value={text} onChange={(e) => setText(e.target.value)} /></Field>
       <Field label="Show"><select name="status" value={q.get("status")} onChange={(e) => q.set({ status: e.target.value })}>{FILTERS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></Field>
