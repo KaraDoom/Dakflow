@@ -1,5 +1,5 @@
 "use client";
-import Link from "@/components/link";
+import Link from "next/link";
 import { useState } from "react";
 import { Button, Empty, ErrorNote, Field, Head, Load, Pager, Status, useQuery } from "@/components/ui";
 import { api, useAction, useApi } from "@/lib/api";

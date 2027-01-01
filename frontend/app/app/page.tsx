@@ -1,5 +1,5 @@
 "use client";
-import Link from "@/components/link";
+import Link from "next/link";
 import { InvoiceTable } from "@/components/invoices";
 import { Meter } from "@/components/usage";
 import { Empty, Head, Load } from "@/components/ui";

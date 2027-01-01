@@ -6,7 +6,7 @@ import { ProposalSheet, TEMPLATES } from "@/components/proposal";
 import { AccountField, useAccounts } from "@/components/send";
 import { Button, ErrorNote, Field } from "@/components/ui";
 import { api, useAction, useApi, useKey } from "@/lib/api";
-import { DEMO, fileUrl } from "@/lib/files";
+import { fileUrl } from "@/lib/files";
 import { addDays, count, fromPaise, lineTotal, symbol, today } from "@/lib/format";
 
 /** `start` is the content of a draft. */
@@ -83,7 +83,7 @@ export function UploadForm({ id, start, currency }: { id?: string; start?: any; 
     router.push(`/app/proposals/${to}`);
   }); };
   return <form className="form" onSubmit={save} onChange={() => error && clear()} noValidate>
-    <Field label={id ? "Replace the PDF" : "PDF file"} optional={!!id} error={wrong("file")} help={DEMO ? "This sample always shows its own example pages, not your file." : "Up to 3 MB and 30 pages. No password, scripts or attached files."}>
+    <Field label={id ? "Replace the PDF" : "PDF file"} optional={!!id} error={wrong("file")} help={"Up to 3 MB and 30 pages. No password, scripts or attached files."}>
       <input type="file" name="file" accept="application/pdf,.pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></Field>
     <CommonFields of={common} wrong={wrong} />
     <div className="two">

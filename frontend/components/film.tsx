@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef } from "react";
-import Link from "@/components/link";
+import Link from "next/link";
 
 /* The home page's opening: one sheet of paper that you follow while you scroll. It leaves its envelope as a proposal,
  * turns into a booking, then an invoice, and ends paid. Without JavaScript, or with reduced motion, the same parts
@@ -128,7 +128,7 @@ export function Film() {
 
       <div className="shot shot--dark">
         <div className="say" data-film="t1"><h2>They say yes on the page</h2><p>Write a proposal or upload your PDF. Your client opens a private link and accepts, declines or books a call. No login needed.</p></div>
-        <article className="paper" data-film="proposal" aria-label="Sample proposal">
+        <article className="paper" data-film="proposal" aria-label="Example proposal">
           <header><p className="paper__who">Northlight Studio</p><p className="paper__kind">Proposal</p></header>
           <h3>Shop photography for your spring range</h3>
           <p className="paper__soft">One day in your shop, then 14 edited pictures for your website and social pages.</p>
@@ -141,7 +141,7 @@ export function Film() {
 
       <div className="shot">
         <div className="say" data-film="t2"><h2>They pick a time that suits you both</h2><p>Your booking link shows only your free times. Clients get a calendar invite, and a reminder the day before.</p></div>
-        <article className="paper" data-film="booking" aria-label="Sample booking">
+        <article className="paper" data-film="booking" aria-label="Example booking">
           <header><p className="paper__who">Northlight Studio</p><p className="paper__kind">Book a time</p></header>
           <h3>Photography day</h3>
           <p className="paper__soft">January 2027</p>
@@ -153,7 +153,7 @@ export function Film() {
 
       <div className="shot">
         <div className="say" data-film="t3"><h2>The invoice writes itself</h2><p>An accepted proposal becomes a draft invoice, tax included. Billing many clients? Upload one CSV and check every row before you send.</p></div>
-        <article className="paper" data-film="invoice" aria-label="Sample invoice">
+        <article className="paper" data-film="invoice" aria-label="Example invoice">
           <header><p className="paper__who">Northlight Studio</p><p className="paper__kind">Invoice</p></header>
           <h3>INV-0042</h3>
           <p className="paper__soft">Maya Cole, due 26 January 2027</p>

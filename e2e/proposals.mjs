@@ -38,7 +38,7 @@ await me.getByRole("heading", { name: "Calls" }).locator("xpath=following-siblin
 await me.getByRole("link", { name: /^INV-/ }).click(); await heading(me, /^Invoice INV-/); await me.getByText("₹38,500.00").first().waitFor(); await me.getByRole("button", { name: "Send invoice" }).waitFor(); check(true, "one draft invoice with the same total, and the call is linked");
 
 // 1b and 6: upload a PDF, decline it, and send a new version
-await me.goto(`${BASE}/app/proposals/upload`); const pdf = readFileSync(new URL("../frontend/public/demo/proposal.pdf", import.meta.url)), pick = (name, mimeType, buffer) => field(me, "PDF file").setInputFiles({ name, mimeType, buffer });
+await me.goto(`${BASE}/app/proposals/upload`); const pdf = readFileSync(new URL("./files/proposal.pdf", import.meta.url)), pick = (name, mimeType, buffer) => field(me, "PDF file").setInputFiles({ name, mimeType, buffer });
 await pick("page.html", "text/html", Buffer.from("<html><script>1</script></html>")); await basics("Kitchen work"); await me.getByLabel(/^Total/).fill("84000"); await press(me, "Upload and review"); await me.getByText("not a PDF").first().waitFor(); await shot(me, "proposal-upload");
 await pick("offer.pdf", "application/pdf", pdf); await press(me, "Upload and review"); await me.getByRole("img", { name: "Kitchen work, page 2 of 2" }).waitFor(); check(true, "an HTML file is refused and a PDF is shown as pages"); await shot(me, "proposal-uploaded");
 await sendIt(); const second = me.url(), old = link(await mail(client, "Kitchen work"));

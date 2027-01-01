@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Updated, WriteToUs } from "@/components/company";
-import Link from "@/components/link";
+import Link from "next/link";
 import { company as c, owner } from "@/lib/company";
 
 export const metadata: Metadata = { title: "Terms of use | Clivoy", description: "The rules for using Clivoy." };

@@ -538,7 +538,7 @@ def csv_sample():
     w.writerow(["Client With Tax", "accounts@example.com", "12 Sample Road", "Website design", "1", "15000", "01/01/2027", "15/01/2027", "",
                 "10", "no", "", "", "", "", "", "", ""])
     return Response("\ufeff" + out.getvalue(), media_type="text/csv",
-                    headers={"Content-Disposition": 'attachment; filename="clivoy-sample.csv"'})
+                    headers={"Content-Disposition": 'attachment; filename="clivoy-invoices.csv"'})
 
 
 def csv_file(file: UploadFile, fields: dict) -> dict:

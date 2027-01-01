@@ -1,5 +1,5 @@
 "use client";
-import Link from "@/components/link";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { EmailResult } from "@/components/emails";
@@ -8,7 +8,7 @@ import { SendProposal } from "@/components/proposals";
 import { Share } from "@/components/send";
 import { Button, Confirm, ErrorNote, Head, Load, Note, Status } from "@/components/ui";
 import { api, useAction, useApi } from "@/lib/api";
-import { DEMO, fileUrl } from "@/lib/files";
+import { fileUrl } from "@/lib/files";
 import { dateTime, when } from "@/lib/format";
 
 export default function Proposal() {
@@ -24,7 +24,7 @@ export default function Proposal() {
       <Head title={d.title} sub={`For ${d.client_name}, ${d.client_email}`} back={["/app/proposals", "Back to proposals"]}>
         {d.can_edit && <Link className="btn" href={`/app/proposals/${id}/edit`}>Edit</Link>}
         {d.can_version && <Button busy={act.busy} onClick={change}>Make a new version</Button>}
-        {(!DEMO || d.source === "pdf") && <a className="btn" href={pdf(d.version)} target="_blank" rel="noreferrer">{d.state === "draft" && d.source === "form" ? "Preview PDF" : "Open PDF"}</a>}
+        <a className="btn" href={pdf(d.version)} target="_blank" rel="noreferrer">{d.state === "draft" && d.source === "form" ? "Preview PDF" : "Open PDF"}</a>
       </Head>
       <ErrorNote error={act.error} />
       {d.taken_down && <Note kind="error"><span>We took this proposal page down after a report. Contact us.</span></Note>}
@@ -47,7 +47,7 @@ export default function Proposal() {
               : <SendProposal id={id} d={d} onCancel={again ? () => setAgain(false) : undefined} onSent={() => { setAgain(false); from.reload(); }} />))}
           {d.sends.length > 0 && <ul className="steps">{d.sends.map((x: any) => <li key={x.id}><div className="stack stack--tight">{d.versions.length > 1 && <strong>Version {x.version}</strong>}<EmailResult send={x} onChange={from.reload} /></div></li>)}</ul>}
           {d.url && <><h2>Share the link</h2><Share url={d.url} text={`Proposal: ${d.title}`} /><p className="small muted">Anyone with this link can read {d.state === "sent" ? "and answer " : ""}the proposal.</p></>}
-          {old.length > 0 && <><h2>Other versions</h2><ul className="steps">{old.map((v: any) => <li key={v.number}><span>{DEMO ? `Version ${v.number}` : <a href={pdf(v.number)} target="_blank" rel="noreferrer">Version {v.number}</a>}{v.answer_reason && <span className="sub wrap">Reason: {v.answer_reason}</span>}</span><ProposalStatus of={v.state} /></li>)}</ul></>}
+          {old.length > 0 && <><h2>Other versions</h2><ul className="steps">{old.map((v: any) => <li key={v.number}><span><a href={pdf(v.number)} target="_blank" rel="noreferrer">Version {v.number}</a>{v.answer_reason && <span className="sub wrap">Reason: {v.answer_reason}</span>}</span><ProposalStatus of={v.state} /></li>)}</ul></>}
           {d.can_delete && <div><Confirm danger busy={act.busy} label="Delete draft" question="Delete this draft?" yes="Delete" onYes={remove} /></div>}
         </div>
       </div>

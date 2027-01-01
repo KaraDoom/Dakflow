@@ -1,8 +1,8 @@
-import Link from "@/components/link";
+import Link from "next/link";
 import { Film } from "@/components/film";
 import { Prices } from "@/components/prices";
 import { Inbox, Party } from "@/components/try-it";
-import { fromApi } from "@/lib/server";
+import { fromSite } from "@/lib/server";
 import "./home.css";
 
 const LOG = [["Invoice INV-0042", "maya@cole.example", "Accepted by server", "good"], ["Reminder, Tuesday 11:30 am", "maya@cole.example", "Accepted by server", "good"],
@@ -11,7 +11,7 @@ const START = [["Apply", "Tell us about your business. It takes a few minutes."]
   ["Pay directly", "We send you the payment details. Nothing renews by itself."], ["Connect your email", "Do it yourself, or ask us to set it up."]];
 
 export default async function Home() {
-  const site = await fromApi("/public/site");
+  const site = await fromSite();
   return <main className="home">
     <Film />
     <section className="band"><div className="container pair"><div className="pair__say"><h2>It comes from you, not from an app</h2>
@@ -21,7 +21,7 @@ export default async function Home() {
     <section className="band"><div className="container"><div className="wide-say"><h2>You see what really happened to every email</h2>
       <p>Clivoy shows the real answer from your email provider. If an address bounces, it stops emailing it. If a result is unclear, it asks you and never sends twice.</p></div>
       <ul className="log">{LOG.map(([what, to, word, kind]) => <li key={what}><strong>{what}</strong><span className="fig">{to}</span><span className={`log__is log__is--${kind}`}>{word}</span></li>)}</ul>
-      <p className="muted small log__note">Sample emails. Your email password is stored encrypted and never shown again.</p></div></section>
+      <p className="muted small log__note">Example emails. Your email password is stored encrypted and never shown again.</p></div></section>
     <section className="band band--coral"><div className="container"><h2>Start in four steps</h2>
       <ol className="start">{START.map(([t, p]) => <li key={t}><h3>{t}</h3><p>{p}</p></li>)}</ol></div></section>
     <section className="band" id="pricing"><div className="container"><Prices plans={site.plans} /></div></section>

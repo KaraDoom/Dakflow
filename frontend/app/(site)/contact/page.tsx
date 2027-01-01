@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "@/components/link";
+import Link from "next/link";
 import { company as c, phoneLink } from "@/lib/company";
 
 export const metadata: Metadata = { title: "Contact | Clivoy", description: "How to reach Clivoy." };

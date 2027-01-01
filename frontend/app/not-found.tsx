@@ -1,4 +1,4 @@
-import Link from "@/components/link";
+import Link from "next/link";
 
 export default function NotFound() {
   return <main className="narrow"><h1>Page not found</h1><p>The address may be wrong, or the page has moved.</p>

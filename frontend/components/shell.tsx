@@ -1,6 +1,6 @@
 "use client";
 import { ChevronsLeft, LogOut, Menu, X, type LucideIcon } from "lucide-react";
-import Link from "@/components/link";
+import Link from "next/link";
 import { Logo } from "@/components/logo";
 import { usePathname } from "next/navigation";
 import { ReactNode, Suspense, useEffect, useRef, useState } from "react";

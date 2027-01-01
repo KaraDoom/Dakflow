@@ -58,7 +58,7 @@
 
 /* The film, running */
 .film[data-live] { height: calc(540svh + 100svh); }
-[data-live] .film__stage { position: sticky; top: var(--above, 0px); height: calc(100svh - var(--above, 0px)); overflow: clip; }
+[data-live] .film__stage { position: sticky; top: 0; height: 100svh; overflow: clip; }
 [data-live] .shot, [data-live] .mail { position: static; display: block; width: auto; height: auto; max-width: none; padding: 0; background: none; }
 [data-live] .sky { display: block; position: absolute; inset: 0; z-index: 0; will-change: transform; }
 .sky--1 { background: var(--night); } .sky--2 { background: var(--color-desk); } .sky--3 { background: var(--coral); }

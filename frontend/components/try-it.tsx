@@ -21,7 +21,7 @@ export function Party() {
   const [answer, setAnswer] = useState<(typeof ANSWERS)[number] | null>(null);
   const list = [...(answer ? [["You", answer, 1] as const] : []), ...GUESTS], coming = list.reduce((n, [, a, g]) => a === "Yes" ? n + g : n, 0);
   return <div className="party">
-    <article className="invite" aria-label="Sample invitation"><div className="invite__art" aria-hidden="true"><i /><i /><i /></div>
+    <article className="invite" aria-label="Example invitation"><div className="invite__art" aria-hidden="true"><i /><i /><i /></div>
       <div className="invite__body"><h3>Studio open evening</h3><p>Friday 22 January 2027, 6:30 pm<br />Northlight Studio</p>
         <div className="invite__ask" role="group" aria-label="Will you come?">{ANSWERS.map((a) => <button key={a} type="button" aria-pressed={answer === a} onClick={() => setAnswer(a)}>{a}</button>)}</div></div></article>
     <div className="guests" aria-live="polite"><p className="guests__n"><strong key={coming}>{coming}</strong> coming</p>

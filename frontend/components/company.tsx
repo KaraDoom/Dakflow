@@ -1,4 +1,4 @@
-import Link from "@/components/link";
+import Link from "next/link";
 import { company, updated } from "@/lib/company";
 
 export const Updated = () => <p className="small muted">Last updated {updated}</p>;

@@ -1,4 +1,4 @@
-import Link from "@/components/link";
+import Link from "next/link";
 import { Empty, Table } from "@/components/ui";
 import { date, money, PLAN_CURRENCY } from "@/lib/format";
 
