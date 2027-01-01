@@ -91,14 +91,16 @@ def once(s, business_id: UUID, key: str, make) -> dict:
     return result
 
 
-def _fill(inv: Invoice, data: InvoiceIn, biz: Business, r: tax.Result) -> None:
+def fill(inv: Invoice, data: InvoiceIn, biz: Business, r: tax.Result) -> None:
     inv.client_name, inv.client_email = data.client_name.strip(), data.client_email
     inv.client_address, inv.notes = data.client_address.strip(), data.notes.strip()
     inv.issue_date, inv.due_date = data.issue_date, data.due_date
     inv.items = [InvoiceItem(business_id=inv.business_id, position=n, description=i.description.strip(),
                              quantity=i.quantity, unit_price=i.unit_price, amount=i.amount)
                  for n, i in enumerate(data.items)]
-    inv.total, inv.tax_kind, inv.currency = r.total, r.kind, biz.currency
+    inv.total, inv.tax_kind = r.total, r.kind
+    if not inv.proposal_id:  # an accepted proposal keeps the currency that the client agreed to
+        inv.currency = biz.currency
     gst, taxed = r.kind == "gst", bool(r.kind)
     inv.tax_name = "GST" if gst else biz.tax_name if taxed else ""
     inv.tax_year = tax.tax_year(data.issue_date) if gst else ""
@@ -142,12 +144,12 @@ def _new_number(s, biz: Business, kind: str, day: date) -> str:
             return number
 
 
-def create(s, biz: Business, data: InvoiceIn) -> Invoice:
-    """The business must be locked."""
+def create(s, biz: Business, data: InvoiceIn, **proposal) -> Invoice:
+    """The business must be locked. `proposal` is proposal_id, currency and check_tax."""
     r = tax.work_out(biz, data)
     number = _new_number(s, biz, r.kind, data.issue_date)
-    inv = Invoice(id=uuid4(), business_id=biz.id, number=number, public_token=secrets.token_urlsafe(24))
-    _fill(inv, data, biz, r)
+    inv = Invoice(id=uuid4(), business_id=biz.id, number=number, public_token=secrets.token_urlsafe(24), **proposal)
+    fill(inv, data, biz, r)
     s.add(inv)
     s.flush()
     return inv
@@ -166,7 +168,7 @@ def update(s, biz: Business, inv: Invoice, data: InvoiceIn) -> None:
     was, will = inv.tax_kind == "gst" and inv.tax_year, r.kind == "gst" and tax.tax_year(data.issue_date)
     if was != will:
         inv.number = _new_number(s, biz, r.kind, data.issue_date)
-    _fill(inv, data, biz, r)
+    fill(inv, data, biz, r)
 
 
 def delete(s, inv: Invoice) -> None:
@@ -188,6 +190,8 @@ def queue(s, biz: Business, account: SmtpAccount, invoice_ids: list[UUID]) -> Ba
     for inv in invoices.values():
         if inv.taken_down_at:
             raise Problem(f"Invoice {inv.number} was taken down and cannot be sent.", 409)
+        if inv.check_tax:
+            raise Problem(f"Invoice {inv.number} comes from an uploaded proposal. Open it, check the tax, and tick the box first.", 409)
         if inv.status in ("queued", "unknown"):
             raise Problem(f"Invoice {inv.number} is already being sent or has an unclear result.", 409)
         if inv.client_email in blocked:
@@ -383,7 +387,7 @@ def parse_row(row: dict[str, str], mapping: dict[str, str], biz: Business) -> tu
 
 def explain(error: dict) -> str:
     """A pydantic error in plain words."""
-    names = {**{k: v[0] for k, v in FIELDS.items()}, "items": "Items"}
+    names = {**{k: v[0] for k, v in FIELDS.items()}, "items": "Items", "expires_on": "Expiry date"}
     field = next((str(p) for p in reversed(error["loc"]) if isinstance(p, str)), "")
     label = names.get(field, field.replace("_", " ").capitalize())
     kind = error["type"]

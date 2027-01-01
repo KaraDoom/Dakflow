@@ -13,11 +13,11 @@ from ..db import system_session
 from ..errors import Problem
 from ..invoicing import once
 from ..messages import appointment_url
-from ..models import Appointment, BlockedDate, Business, Calendar, Send, Service, SmtpAccount
+from ..models import Appointment, BlockedDate, Business, Calendar, ProposalVersion, Send, Service, SmtpAccount
 from ..scheduling import CalendarIn, Client
 from ..tasks import send_account
 from ..timeutil import now
-from .business import CsvIn, Key, csv_file, like, send_row
+from .business import CsvIn, Key, _proposal_of, csv_file, like, send_row
 from .common import BusinessId, TenantDb, client_ip, find, page, rate_limit, start_task
 
 router = APIRouter()
@@ -194,7 +194,7 @@ def get(id: UUID, s: TenantDb, business_id: BusinessId):
     a = find(s, Appointment, id)
     sends = s.scalars(select(Send).where(Send.appointment_id == id).order_by(Send.created_at.desc(), Send.id)).all()
     return row(a) | {"note": a.note, "url": appointment_url(a), "timezone": s.get_one(Calendar, business_id).timezone,
-                     "minutes": int((a.ends_at - a.starts_at).total_seconds() // 60), "service_id": a.service_id,
+                     "minutes": int((a.ends_at - a.starts_at).total_seconds() // 60), "service_id": a.service_id, "proposal": _proposal_of(s, a.proposal_id),
                      "sends": [send_row(x) for x in sends]}
 
 
@@ -304,13 +304,30 @@ def _business(biz: Business) -> dict:
     return {"name": biz.name, "address": biz.address, "phone": biz.phone, "email": biz.email}
 
 
+def booking_url(s, biz: Business) -> str | None:
+    """The booking page, if a client can really book there now."""
+    c = s.get(Calendar, biz.id)
+    if not c or c.taken_down_at or not _is_open(c, biz):
+        return None
+    service = s.scalar(select(Service.id).where(Service.business_id == biz.id, Service.active).limit(1))
+    return f"{settings().public_url}/b/{c.public_token}" if service else None
+
+
+def _shown_proposal(s, token: str, business_id: UUID) -> ProposalVersion | None:
+    """The proposal that a visitor came from, only if it belongs to this business and its page is open."""
+    v = s.scalar(select(ProposalVersion).where(ProposalVersion.public_token == token, ProposalVersion.business_id == business_id)) if token else None
+    return v if v and v.status != "draft" and not v.taken_down_at else None
+
+
 @router.get("/public/booking/{token}")
-def booking_page(token: str, request: Request):
+def booking_page(token: str, request: Request, proposal: str = ""):
     rate_limit("booking-view", client_ip(request), 120, 60)
     with system_session() as s:
         c, biz = _open_calendar(s, token)
         services = s.scalars(select(Service).where(Service.business_id == biz.id, Service.active).order_by(Service.created_at))
+        about = _shown_proposal(s, proposal, biz.id)
         return {"business": _business(biz), "timezone": c.timezone, "open": _is_open(c, biz),
+                "proposal": {"title": about.title, "client_name": about.client_name} if about else None,
                 "captcha_key": settings().turnstile_site_key, "days_ahead": limits()["booking_days_ahead"],
                 "services": [{"id": x.id, "name": x.name, "minutes": x.minutes} for x in services]}
 
@@ -340,6 +357,7 @@ class PublicBooking(Client):
     service_id: UUID
     start: datetime
     captcha: str = Field(default="", max_length=4000)
+    proposal: str = Field(default="", max_length=100)  # the private link that the visitor came from
     company: str = Field(default="", max_length=200)  # hidden field that only bots fill in
 
 
@@ -367,6 +385,8 @@ def book(token: str, data: PublicBooking, request: Request):
             if not scheduling.is_free(s, c, service.minutes, data.start):
                 raise Problem(scheduling.CLASH, 409)
             a = scheduling.book(s, biz, c, service, data.start, data, "link", c.smtp_account_id, soft=True)
+            about = _shown_proposal(s, data.proposal, biz.id)
+            a.proposal_id = about.proposal_id if about else None
             activity.record(s, "visitor", "Appointment booked", "", biz.id)
             return {"token": a.public_token, "emailed": not a.email_problem, "id": str(a.id)}
         result = once(s, biz.id, f"public:{data.key}"[:80], make)

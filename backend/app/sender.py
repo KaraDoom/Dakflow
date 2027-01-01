@@ -20,7 +20,7 @@ from .config import limits
 from .db import engine, system_session
 from .errors import Problem
 from .messages import build
-from .models import Allowance, Appointment, Batch, Business, Control, Invoice, Send, SmtpAccount, Suppression
+from .models import Allowance, Appointment, Batch, Business, Control, Invoice, ProposalVersion, Send, SmtpAccount, Suppression
 from .net import PinnedSMTP
 from .security import decrypt
 from .timeutil import day_start, next_day_start, now
@@ -28,6 +28,7 @@ from .timeutil import day_start, next_day_start, now
 log = logging.getLogger(__name__)
 
 TOO_LATE = "Not sent: the appointment had already started"
+EXPIRED = "Not sent: the proposal had already expired"
 MAX_ATTEMPTS = 3
 STUCK_AFTER = timedelta(minutes=10)
 QUOTA = re.compile(r"5\.4\.5|daily.{0,30}(limit|quota)|sending (limit|quota)|quota exceeded", re.I)
@@ -96,6 +97,15 @@ def refresh_invoice_status(s, invoice_id: UUID) -> None:
     invoice.status = "draft"  # nothing was sent, or it was cancelled in time
 
 
+def refresh_proposal_status(s, version_id: UUID) -> None:
+    """If no email got out, the version is a draft again, and its page closes. An answer always stays."""
+    v = s.get_one(ProposalVersion, version_id)
+    if v.status in ("draft", "sent"):
+        out = s.scalar(select(Send.id).where(Send.proposal_version_id == version_id,
+                                             Send.status.not_in(["failed", "cancelled"])).limit(1))
+        v.status = "sent" if out else "draft"
+
+
 def sent_today(s, column, value) -> int:
     return s.scalar(select(func.count()).select_from(Send).where(
         column == value, Send.claimed_at >= day_start(), Send.status.in_(["sending", "accepted", "unknown"])))
@@ -110,6 +120,8 @@ def finish(s, send: Send, status: str, code=None, response="") -> None:
         ledger.settle(s, send.business_id, send.id, accepted=status == "accepted")
     if send.invoice_id:
         refresh_invoice_status(s, send.invoice_id)
+    if send.proposal_version_id:
+        refresh_proposal_status(s, send.proposal_version_id)
 
 
 def queue(s, account: SmtpAccount, sends: list[dict]) -> Batch:
@@ -192,6 +204,10 @@ def claim(account_id: UUID) -> UUID | None:
                 return None
             if send.kind == "reminder" and s.get_one(Appointment, send.appointment_id).starts_at <= now():
                 finish(s, send, "failed", response=TOO_LATE)
+                s.commit()
+                continue
+            if send.kind == "proposal" and s.get_one(ProposalVersion, send.proposal_version_id).expires_at <= now():
+                finish(s, send, "failed", response=EXPIRED)
                 s.commit()
                 continue
             if sent_today(s, Send.business_id, biz.id) >= biz.daily_limit:
@@ -347,6 +363,21 @@ def drop_late_reminders() -> int:
                              .execution_options(populate_existing=True)).one()
             if send.status == "queued":
                 finish(s, send, "failed", response=TOO_LATE)
+            s.commit()
+    return len(late)
+
+
+def drop_expired_proposals() -> int:
+    """Proposals that were still waiting (stopped, paused or over a limit) when they expired."""
+    with system_session() as s:
+        late = s.execute(select(Send.id, Send.business_id).join(ProposalVersion, ProposalVersion.id == Send.proposal_version_id).where(
+            Send.status == "queued", ProposalVersion.expires_at <= now())).all()
+        for send_id, business_id in late:
+            ledger.lock_business(s, business_id)
+            send = s.scalars(select(Send).where(Send.id == send_id).with_for_update()
+                             .execution_options(populate_existing=True)).one()
+            if send.status == "queued":
+                finish(s, send, "failed", response=EXPIRED)
             s.commit()
     return len(late)
 

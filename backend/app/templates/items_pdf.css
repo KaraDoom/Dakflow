@@ -1,0 +1,14 @@
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-weight: 600; font-size: 8.5pt; color: #6b625d; border-bottom: 1pt solid #26201c; padding: 2mm 0; }
+td { padding: 2.6mm 3mm 2.6mm 0; border-bottom: .5pt solid #d8d1cb; vertical-align: top; overflow-wrap: anywhere; }
+.r { text-align: right; white-space: nowrap; padding-right: 0; font-variant-numeric: tabular-nums; }
+th.r, td.r { padding-left: 5mm; }
+tr { break-inside: avoid; }
+.total { display: flex; justify-content: flex-end; gap: 12mm; font-size: 14pt; font-weight: 600; margin: 5mm 0 9mm; }
+.taxed td, .taxed th { font-size: 8.5pt; padding-right: 2mm; }
+.taxed th.r, .taxed td.r { padding-left: 2mm; padding-right: 0; }
+.rate { display: block; color: #6b625d; font-size: 7.5pt; }
+.sums { width: 84mm; margin: 4mm 0 0 auto; }
+.sums td { border: 0; padding: .8mm 0; }
+.sums tr:last-child td { border-top: 1pt solid #26201c; font-size: 14pt; font-weight: 600; padding-top: 2mm; }
+.after { margin: 0 0 9mm; text-align: right; color: #4a423d; }

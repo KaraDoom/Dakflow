@@ -17,7 +17,7 @@ from .. import activity, bounces, domaincheck, invoicing, ledger, sender, tax
 from ..config import settings
 from ..errors import Problem
 from ..invoicing import Email, InvoiceIn
-from ..models import (Appointment, Batch, Business, Calendar, Invitation, Invoice, InvoiceFile, LedgerEntry, Payment, Send, SmtpAccount,
+from ..models import (Appointment, Batch, Business, Calendar, Invitation, Invoice, InvoiceFile, LedgerEntry, Payment, Proposal, ProposalVersion, Send, SmtpAccount,
                       Suppression, TaxCounter)
 from ..net import IMAP_PORTS, SMTP_PORTS
 from ..render import invoice_url, make_file, pdf_name, tax_of, CURRENCIES
@@ -403,9 +403,9 @@ def invoice_create(data: CreateInvoice, s: TenantDb, business_id: BusinessId):
 
 
 def send_row(x: Send, about: str = "") -> dict:
-    """`about` is the invoice number, the service or the invitation title."""
+    """`about` is the invoice number, the service, or the title of the invitation or proposal."""
     return {"id": x.id, "batch_id": x.batch_id, "kind": x.kind, "about": about, "to": x.to_email,
-            "about_id": x.invoice_id or x.appointment_id or x.invitation_id,
+            "about_id": x.proposal_version.proposal_id if x.proposal_version_id else x.invoice_id or x.appointment_id or x.invitation_id,
             "status": x.status, "code": x.server_code, "response": x.server_response, "attempts": x.attempts,
             "not_before": x.not_before if x.status == "queued" else None,
             "at": x.finished_at or x.claimed_at or x.created_at, "bounced_at": x.bounced_at,
@@ -427,7 +427,28 @@ def invoice_get(id: UUID, s: TenantDb):
         "sends": [send_row(x, i.number) for x in sends],
         "can_edit": i.status in ("draft", "failed") and all(x.status in NEVER_SENT for x in sends),
         "can_delete": not sends,
+        "check_tax": i.check_tax, "proposal": _proposal_of(s, i.proposal_id),
         "blocked": s.scalar(select(Suppression.reason).where(Suppression.email == i.client_email))}
+
+
+def _proposal_of(s, id: UUID | None) -> dict | None:
+    """The proposal behind an invoice or appointment, with the title of its newest version."""
+    if not id:
+        return None
+    title = s.scalar(select(ProposalVersion.title).where(ProposalVersion.proposal_id == id).order_by(ProposalVersion.number.desc()).limit(1))
+    return {"id": id, "title": title, "source": s.get_one(Proposal, id).source}
+
+
+@router.post("/invoices/{id}/tax-checked")
+def invoice_tax_checked(id: UUID, s: TenantDb, business_id: BusinessId):
+    """An uploaded proposal only has a total, so the business says that it looked at the tax."""
+    ledger.lock_business(s, business_id)
+    i = find(s, Invoice, id)
+    if i.check_tax:
+        i.check_tax = False
+        activity.record(s, "customer", "Invoice tax checked", i.number, business_id)
+    s.commit()
+    return {"ok": True}
 
 
 @router.put("/invoices/{id}")
@@ -563,13 +584,14 @@ def csv_create(data: CsvCreate, s: TenantDb, business_id: BusinessId):
 
 # --- Email activity -----------------------------------------------------------------------
 
-SUBJECT = func.coalesce(Invoice.number, Appointment.service_name, Invitation.title)
+SUBJECT = func.coalesce(Invoice.number, Appointment.service_name, Invitation.title, ProposalVersion.title)
 
 
 def _with_subject(query):
     return (query.outerjoin(Invoice, Invoice.id == Send.invoice_id)
             .outerjoin(Appointment, Appointment.id == Send.appointment_id)
-            .outerjoin(Invitation, Invitation.id == Send.invitation_id))
+            .outerjoin(Invitation, Invitation.id == Send.invitation_id)
+            .outerjoin(ProposalVersion, ProposalVersion.id == Send.proposal_version_id))
 
 
 @router.get("/emails")

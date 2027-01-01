@@ -1,0 +1,27 @@
+{% if t %}
+<table class="taxed">
+  <thead><tr><th>Description</th>{% if t.kind == "gst" %}<th>HSN/SAC</th>{% endif %}<th class="r">Quantity</th><th class="r">Price{% if t.prices_include_tax %} with tax{% endif %}</th><th class="r">{{ "Taxable value" if t.kind == "gst" else "Before tax" }}</th>{% for p in t.parts %}<th class="r">{{ p.name }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for i in inv["items"] %}
+  {% set x = t["items"][loop.index0] %}
+  <tr><td>{{ i.description }}</td>{% if t.kind == "gst" %}<td>{{ x.hsn }}</td>{% endif %}<td class="r">{{ i.quantity|nice_qty }}</td><td class="r">{{ i.unit_price|money(inv.currency) }}</td><td class="r">{{ x.taxable|money(inv.currency) }}</td>{% for p in x.parts %}<td class="r">{{ p.amount|money(inv.currency) }}<span class="rate">{{ p.rate }}%</span></td>{% endfor %}</tr>
+  {% endfor %}
+  </tbody>
+</table>
+<table class="sums">
+  <tr><td>{{ "Taxable value" if t.kind == "gst" else "Before tax" }}</td><td class="r">{{ t.taxable|money(inv.currency) }}</td></tr>
+  {% for p in t.parts %}<tr><td>{{ p.name }}{% if t.reverse_charge %} (not added){% endif %}</td><td class="r">{{ p.amount|money(inv.currency) }}</td></tr>{% endfor %}
+  <tr><td>Total</td><td class="r">{{ inv.total|money(inv.currency) }}</td></tr>
+</table>
+<p class="after">{% if t.reverse_charge %}Tax of {{ t.tax|money(inv.currency) }} is payable by the client under reverse charge.{% endif %}</p>
+{% else %}
+<table>
+  <thead><tr><th>Description</th><th class="r">Quantity</th><th class="r">Price</th><th class="r">Amount</th></tr></thead>
+  <tbody>
+  {% for i in inv["items"] %}
+  <tr><td>{{ i.description }}</td><td class="r">{{ i.quantity|nice_qty }}</td><td class="r">{{ i.unit_price|money(inv.currency) }}</td><td class="r">{{ i.amount|money(inv.currency) }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<div class="total"><span>Total</span><span>{{ inv.total|money(inv.currency) }}</span></div>
+{% endif %}

@@ -11,7 +11,7 @@ from ..db import system_session
 from ..errors import Problem
 from ..invoicing import Email
 from ..models import (AbuseReport, Application, Appointment, Business, Calendar, Invitation, Invoice, InvoiceFile,
-                      Send)
+                      ProposalVersion, Send)
 from ..render import pdf_name, qr_data_uri, upi_url
 from ..security import unsign
 from ..sender import suppress
@@ -117,11 +117,12 @@ def opt_out(token: str):
 
 
 # Public pages a visitor can report, by the letter in their address.
-PAGES = {"i": ("invoice", Invoice), "a": ("appointment", Appointment), "v": ("invitation", Invitation), "b": ("booking", Calendar)}
+PAGES = {"i": ("invoice", Invoice), "a": ("appointment", Appointment), "v": ("invitation", Invitation), "b": ("booking", Calendar),
+         "p": ("proposal", ProposalVersion)}
 
 
 def find_page(s, url: str):
-    found = re.match(r"/([iavb])/([\w-]+)", url.removeprefix(settings().public_url))
+    found = re.match(r"/([iavbp])/([\w-]+)", url.removeprefix(settings().public_url))
     if not found:
         return "", None
     kind, model = PAGES[found[1]]

@@ -7,8 +7,8 @@ from email.utils import format_datetime, formataddr
 from zoneinfo import ZoneInfo
 
 from .config import settings
-from .models import Appointment, Business, Calendar, Invitation, Invoice, InvoiceFile, Send, SmtpAccount
-from .render import invoice_url, pdf_name, templates
+from .models import Appointment, Business, Calendar, Invitation, Invoice, InvoiceFile, ProposalVersion, Send, SmtpAccount
+from .render import invoice_url, money, nice_date, pdf_name, proposal_pdf_name, templates
 from .security import sign
 from .timeutil import INDIA, now
 
@@ -30,6 +30,10 @@ def appointment_url(a: Appointment) -> str:
 
 def invitation_url(i: Invitation) -> str:
     return f"{settings().public_url}/v/{i.public_token}"
+
+
+def proposal_url(v: ProposalVersion) -> str:
+    return f"{settings().public_url}/p/{v.public_token}"
 
 
 def _ics_text(value: str) -> str:
@@ -88,6 +92,16 @@ def build(s, account: SmtpAccount, send: Send) -> bytes:
         m = _message(account, send, name, f"Invoice {snap['number']} from {name}", "invoice_email",
                      inv={"currency": "INR"} | snap, url=invoice_url(s.get_one(Invoice, send.invoice_id)))
         m.add_attachment(file.pdf, maintype="application", subtype="pdf", filename=pdf_name(snap["number"]))
+        return m.as_bytes(policy=SMTP)
+
+    if send.kind == "proposal":
+        v = s.get_one(ProposalVersion, send.proposal_version_id)
+        biz = v.snapshot["business"]
+        m = _message(account, send, biz["name"], f"Proposal: {v.title}", "notice", heading=v.title,
+                     lines=[f"Total: {money(v.total, v.currency)}", f"Open until {nice_date(v.expires_on)}"], body=send.message,
+                     url=proposal_url(v), button="View proposal", contact=biz["email"])
+        if send.attach_pdf:
+            m.add_attachment(v.pdf, maintype="application", subtype="pdf", filename=proposal_pdf_name(v.title))
         return m.as_bytes(policy=SMTP)
 
     biz = s.get_one(Business, send.business_id)

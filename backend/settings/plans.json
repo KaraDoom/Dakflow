@@ -18,6 +18,8 @@
     "booking_notice_minutes": 120,
     "booking_days_ahead": 60,
     "booking_open_per_email": 3,
-    "invitation_max_emails": 500
+    "invitation_max_emails": 500,
+    "proposal_pdf_mb": 3,
+    "proposal_pdf_pages": 30
   }
 }
