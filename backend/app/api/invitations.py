@@ -2,7 +2,7 @@ import csv
 import io
 import re
 import secrets
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -11,14 +11,16 @@ from fastapi import APIRouter, File, Request, Response, UploadFile
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
 from sqlalchemy import func, select
 
-from .. import activity, bulk, ledger
+from .. import activity, bulk, events, ledger, sender
 from ..db import system_session
 from ..errors import Problem
 from ..invoicing import Email, once
-from ..messages import invitation_url
+from ..questions import Answers, Color, Link, Questions, Reminders, read as read_answers
+from ..messages import event_file, invitation_url, join_lines
 from ..models import Business, Invitation, Rsvp, Send
 from ..tasks import send_account
 from ..timeutil import moment_of, now
+from .appointments import ics
 from .business import Key, picture, send_row
 from .common import BusinessId, TenantDb, client_ip, find, page, rate_limit, start_task
 
@@ -27,24 +29,73 @@ MAX_GUESTS = 5000
 
 
 class InvitationIn(BaseModel):
+    """What is left out of a change stays as it is."""
     title: str = Field(min_length=1, max_length=120)
     starts_at: datetime  # in the zone of the invitation when it has none
-    place: str = Field(min_length=1, max_length=300)
+    ends_at: datetime | None = None
+    mode: Literal["in_person", "video", "phone", "both"] = "in_person"
+    place: str = Field(default="", max_length=300)
+    link: Link = ""
+    phone: str = Field(default="", max_length=30)
     message: str = Field(default="", max_length=2000)
+    reply_by: datetime | None = None
+    capacity: int | None = Field(default=None, ge=1, le=100_000)
+    waiting_list: bool = False
+    questions: Questions = []
+    color: Color = ""
+    layout: Literal["classic", "side", "bold"] = "classic"
+    reminders: Reminders = []
+    remind_from: UUID | None = None
 
 
-def _apply(i: Invitation, d: InvitationIn) -> None:
-    starts = d.starts_at if d.starts_at.tzinfo else moment_of(d.starts_at.date(), d.starts_at.time(), i.timezone)
-    if starts <= now() and starts != i.starts_at:
+# A change of one of these is news for the guests.
+NEWS = ("starts_at", "ends_at", "mode", "place", "link", "phone")
+
+
+def _apply(s, i: Invitation, d: InvitationIn) -> None:
+    at = lambda v: v if v is None or v.tzinfo else moment_of(v.date(), v.time(), i.timezone)
+    given = {k: getattr(d, k) for k in d.model_fields_set} | {"place": d.place}
+    for k in ("starts_at", "ends_at", "reply_by"):
+        if k in given:
+            given[k] = at(given[k])
+    given = {k: v.strip() if isinstance(v, str) else v for k, v in given.items()}
+    value = lambda k: given.get(k, getattr(i, k))
+    if given["starts_at"] <= now() and given["starts_at"] != i.starts_at:
         raise Problem("Choose a date in the future.", field="starts_at")
-    i.title, i.starts_at, i.place, i.message = d.title.strip(), starts, d.place.strip(), d.message.strip()
+    if value("ends_at") and not given["starts_at"] < value("ends_at") <= given["starts_at"] + timedelta(days=31):
+        raise Problem("The end must be after the start, within a month.", field="ends_at")
+    if value("reply_by") and value("reply_by") > given["starts_at"]:
+        raise Problem("The last day to reply must be before the event.", field="reply_by")
+    if value("mode") in ("in_person", "both", None) and not given["place"]:
+        raise Problem("Place is empty.", field="place")
+    if "questions" in given:
+        given["questions"] = [q.model_dump() for q in d.questions]
+    if value("reminders"):
+        sender.usable_account(s, value("remind_from"))
+    elif given.get("remind_from"):
+        given["remind_from"] = None
+    old, moved = i.reminders or [], given["starts_at"] != i.starts_at
+    news = i.title is not None and any(k in given and given[k] != getattr(i, k) for k in NEWS)
+    for k, v in given.items():
+        setattr(i, k, v)
+    # A reminder that is already late for the new time, or was only added now, is not sent. One that was sent but is still
+    # to come at the new time goes out again.
+    late = lambda m: i.starts_at - timedelta(minutes=m) <= now()
+    i.reminded = [m for m in i.reminders or [] if late(m) and (moved or m not in old or m in i.reminded)]
+    i.remind_problem = ""
+    if news:
+        i.sequence += 1
+        i.changed = bool(events.recipients(s, i))
 
 
 def _totals(s, ids) -> dict:
-    out = {id: {"yes": 0, "maybe": 0, "no": 0, "coming": 0} for id in ids}
-    for id, answer, replies, guests in s.execute(select(
-            Rsvp.invitation_id, Rsvp.answer, func.count(), func.sum(Rsvp.guests)).where(
-            Rsvp.invitation_id.in_(ids)).group_by(Rsvp.invitation_id, Rsvp.answer)):
+    out = {id: {"yes": 0, "maybe": 0, "no": 0, "coming": 0, "waiting": 0} for id in ids}
+    for id, answer, waiting, replies, guests in s.execute(select(
+            Rsvp.invitation_id, Rsvp.answer, Rsvp.waiting, func.count(), func.sum(Rsvp.guests)).where(
+            Rsvp.invitation_id.in_(ids)).group_by(Rsvp.invitation_id, Rsvp.answer, Rsvp.waiting)):
+        if waiting:
+            out[id]["waiting"] = guests
+            continue
         out[id][answer] = replies
         if answer == "yes":
             out[id]["coming"] = guests
@@ -53,6 +104,7 @@ def _totals(s, ids) -> dict:
 
 def _row(i: Invitation, totals: dict) -> dict:
     return {"id": i.id, "title": i.title, "starts_at": i.starts_at, "timezone": i.timezone, "place": i.place, "rsvp_open": i.rsvp_open,
+            "ends_at": i.ends_at, "mode": i.mode, "capacity": i.capacity, "cancelled": i.cancelled_at is not None,
             "past": i.starts_at <= now(), "taken_down": i.taken_down_at is not None, "totals": totals}
 
 
@@ -72,8 +124,9 @@ class CreateInvitation(BaseModel):
 def create(data: CreateInvitation, s: TenantDb, business_id: BusinessId):
     def make():
         i = Invitation(id=uuid4(), business_id=business_id, public_token=secrets.token_urlsafe(24),
-                       timezone=s.get_one(Business, business_id).timezone)
-        _apply(i, data.invitation)
+                       timezone=s.get_one(Business, business_id).timezone, reminded=[])
+        with s.no_autoflush:
+            _apply(s, i, data.invitation)
         s.add(i)
         s.flush()
         return {"id": str(i.id)}
@@ -93,12 +146,20 @@ def get(id: UUID, s: TenantDb):
     problems = s.scalars(select(Send).where(Send.invitation_id == id, (Send.status.in_(["failed", "unknown"]))
                                             | Send.bounced_at.is_not(None)).order_by(Send.created_at.desc()).limit(50))
     return _row(i, _totals(s, [id])[id]) | {"message": i.message, "has_image": _has_image(s, id), "url": invitation_url(i),
-                                            "emails": states, "problems": [send_row(x) for x in problems]}
+                                            "emails": states, "problems": [send_row(x) for x in problems],
+                                            "reach": len(events.recipients(s, i)),
+                                            **{k: getattr(i, k) for k in ("link", "phone", "reply_by", "waiting_list", "questions", "color", "layout",
+                                                                          "reminders", "remind_from", "remind_problem", "changed")}}
 
 
 @router.put("/invitations/{id}")
-def update(id: UUID, data: InvitationIn, s: TenantDb):
-    _apply(find(s, Invitation, id), data)
+def update(id: UUID, data: InvitationIn, s: TenantDb, business_id: BusinessId):
+    ledger.lock_business(s, business_id)
+    i = find(s, Invitation, id)
+    if i.cancelled_at:
+        raise Problem("This event was cancelled.", 409)
+    with s.no_autoflush:
+        _apply(s, i, data)
     s.commit()
     return {"ok": True}
 
@@ -148,6 +209,60 @@ def set_open(id: UUID, data: Open, s: TenantDb):
     return {"ok": True}
 
 
+class Tell(BaseModel):
+    key: Key
+    smtp_account_id: UUID | None = None  # none to only close the note, or to cancel without an email
+    message: str = Field(default="", max_length=2000)
+
+
+def _tell(s, i: Invitation, data: Tell, kind: str) -> int:
+    if not data.smtp_account_id:
+        return 0
+    wanted = events.recipients(s, i)
+    bulk.allowed(s.get_one(Business, i.business_id), len(wanted))
+    if i.taken_down_at:
+        raise Problem("This invitation was taken down and cannot be sent.", 409)
+    n = events.queue(s, i, data.smtp_account_id, kind, data.message.strip(), wanted)
+    activity.record(s, "customer", "Emails queued", f"{n} about an event", i.business_id)
+    return n
+
+
+@router.post("/invitations/{id}/news")
+def tell_guests(id: UUID, data: Tell, s: TenantDb, business_id: BusinessId):
+    """Email everyone who may come about a change."""
+    def make():
+        i = find(s, Invitation, id)
+        if i.cancelled_at or i.starts_at <= now():
+            raise Problem("This event is over or cancelled.", 409)
+        i.changed = False
+        return {"queued": _tell(s, i, data, "event_change")}
+    result = once(s, business_id, data.key, make)
+    s.commit()
+    if data.smtp_account_id:
+        start_task(send_account, str(data.smtp_account_id))
+    return result
+
+
+@router.post("/invitations/{id}/cancel")
+def cancel_event(id: UUID, data: Tell, s: TenantDb, business_id: BusinessId):
+    def make():
+        i = find(s, Invitation, id)
+        if i.cancelled_at or i.starts_at <= now():
+            raise Problem("This event is over or cancelled.", 409)
+        n = _tell(s, i, data, "event_cancel")
+        i.cancelled_at, i.changed = now(), False
+        i.sequence += 1
+        for x in s.scalars(select(Send).where(Send.invitation_id == id, Send.status == "queued", Send.kind != "event_cancel").with_for_update()):
+            sender.finish(s, x, "cancelled", response="The event was cancelled")
+        activity.record(s, "customer", "Event cancelled", "", business_id)
+        return {"queued": n}
+    result = once(s, business_id, data.key, make)
+    s.commit()
+    if data.smtp_account_id:
+        start_task(send_account, str(data.smtp_account_id))
+    return result
+
+
 # --- Guest list, for the host only --------------------------------------------------------
 
 @router.get("/invitations/{id}/guests")
@@ -155,10 +270,12 @@ def guests(id: UUID, s: TenantDb, answer: str = "", p: int = 1):
     i = find(s, Invitation, id)
     query = select(Rsvp).where(Rsvp.invitation_id == id).order_by(Rsvp.updated_at.desc(), Rsvp.id)
     if answer in ("yes", "no", "maybe"):
-        query = query.where(Rsvp.answer == answer)
+        query = query.where(Rsvp.answer == answer, Rsvp.waiting.is_(False))
+    elif answer == "waiting":
+        query = query.where(Rsvp.waiting).order_by(None).order_by(Rsvp.updated_at, Rsvp.id)
     rows, more = page(s, query, p)
-    return {"title": i.title, "totals": _totals(s, [id])[id], "more": more, "rows": [
-        {"id": r.id, "name": r.name, "contact": r.contact, "answer": r.answer, "guests": r.guests, "at": r.updated_at}
+    return {"title": i.title, "capacity": i.capacity, "totals": _totals(s, [id])[id], "more": more, "rows": [
+        {"id": r.id, "name": r.name, "contact": r.contact, "answer": r.answer, "guests": r.guests, "waiting": r.waiting, "answers": r.answers, "at": r.updated_at}
         for r, in rows]}
 
 
@@ -173,11 +290,36 @@ def guests_csv(id: UUID, s: TenantDb):
     i = find(s, Invitation, id)
     out = io.StringIO()
     w = csv.writer(out)
-    w.writerow(["Name", "Phone or email", "Answer", "Guests", "Replied at"])
-    for r in s.scalars(select(Rsvp).where(Rsvp.invitation_id == id).order_by(Rsvp.name)):
-        w.writerow([_cell(r.name), _cell(r.contact), r.answer, r.guests, r.updated_at.astimezone(ZoneInfo(i.timezone)).strftime("%d/%m/%Y %H:%M")])
+    # Questions that are asked now, and those that were asked before and have answers.
+    rows = s.scalars(select(Rsvp).where(Rsvp.invitation_id == id).order_by(Rsvp.name)).all()
+    asked = {q["id"]: q["label"] for r in rows for q in r.answers} | {q["id"]: q["label"] for q in i.questions}
+    w.writerow(["Name", "Phone or email", "Answer", "Guests", "Replied at", *map(_cell, asked.values())])
+    for r in rows:
+        given = {a["id"]: a["answer"] for a in r.answers}
+        w.writerow([_cell(r.name), _cell(r.contact), "waiting list" if r.waiting else r.answer, r.guests,
+                    r.updated_at.astimezone(ZoneInfo(i.timezone)).strftime("%d/%m/%Y %H:%M"), *(_cell(given.get(q, "")) for q in asked)])
     return Response("\ufeff" + out.getvalue(), media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="guests.csv"'})
+
+
+@router.post("/invitations/{id}/guests/{guest_id}/place")
+def give_place(id: UUID, guest_id: UUID, s: TenantDb, business_id: BusinessId):
+    """Take somebody off the waiting list, also over the limit: the host decides."""
+    ledger.lock_business(s, business_id)
+    i, r = find(s, Invitation, id), find(s, Rsvp, guest_id, invitation_id=id)
+    if not r.waiting:
+        raise Problem("This guest is not on the waiting list.", 409)
+    r.waiting = False
+    account_id = events.last_account(s, i)
+    try:
+        with s.begin_nested():
+            emailed = "@" in r.contact and bool(events.queue(s, i, account_id, "event_place", "", [r.contact]))
+    except Problem:
+        emailed = False
+    s.commit()
+    if emailed:
+        start_task(send_account, str(account_id))
+    return {"emailed": emailed}
 
 
 @router.delete("/invitations/{id}/guests/{guest_id}")
@@ -205,8 +347,8 @@ def send(id: UUID, data: SendInvitation, s: TenantDb, business_id: BusinessId):
         bulk.allowed(s.get_one(Business, business_id), len(wanted))
         if i.taken_down_at:
             raise Problem("This invitation was taken down and cannot be sent.", 409)
-        if i.starts_at <= now():
-            raise Problem("This event has already started.", 409)
+        if i.starts_at <= now() or i.cancelled_at:
+            raise Problem("This event was cancelled." if i.cancelled_at else "This event has already started.", 409)
         result = bulk.queue(s, business_id, data.smtp_account_id, wanted, "invitation", Send.invitation_id, id, "invitation")
         activity.record(s, "customer", "Emails queued", f"{result['queued']} invitations", business_id)
         return result
@@ -231,9 +373,27 @@ def invitation_page(token: str, request: Request):
     with system_session() as s:
         i = _shown(s, token)
         biz = s.get_one(Business, i.business_id)
+        left = events.places_left(s, i)
         return {"title": i.title, "starts_at": i.starts_at, "timezone": i.timezone, "place": i.place, "message": i.message,
-                "has_image": _has_image(s, i.id), "host": biz.name, "past": i.starts_at <= now(),
-                "open": i.rsvp_open and i.starts_at > now() and biz.status == "active"}
+                "ends_at": i.ends_at, "mode": i.mode, "reply_by": i.reply_by, "questions": i.questions, "color": i.color, "layout": i.layout,
+                "has_image": _has_image(s, i.id), "host": biz.name, "past": i.starts_at <= now(), "cancelled": i.cancelled_at is not None,
+                "full": left is not None and left <= 0, "waiting_list": i.waiting_list, "open": _can_reply(i, biz)}
+
+
+def _can_reply(i: Invitation, biz: Business) -> bool:
+    return (i.rsvp_open and not i.cancelled_at and i.starts_at > now() and not (i.reply_by and i.reply_by <= now())
+            and biz.status == "active")
+
+
+@router.get("/public/invitations/{token}/event.ics")
+def event_download(token: str, request: Request):
+    rate_limit("invitation", client_ip(request), 120, 60)
+    with system_session() as s:
+        i = _shown(s, token)
+        if i.cancelled_at:
+            raise Problem("This event was cancelled.", 409)
+        biz = s.get_one(Business, i.business_id)
+        return ics(event_file(i, biz.name, biz.email))
 
 
 @router.get("/public/invitations/{token}/image")
@@ -251,6 +411,7 @@ class RsvpIn(BaseModel):
     contact: str = Field(min_length=3, max_length=254)
     answer: Literal["yes", "no", "maybe"]
     guests: int = Field(default=1, ge=1, le=50)  # the person who replies is counted too
+    answers: Answers = {}
     company: str = Field(default="", max_length=200)  # hidden field that only bots fill in
 
     @model_validator(mode="after")
@@ -281,14 +442,22 @@ def rsvp(token: str, data: RsvpIn, request: Request):
         i = _shown(s, token)
         ledger.lock_business(s, i.business_id)
         s.refresh(i)
-        if not i.rsvp_open or i.starts_at <= now() or s.get_one(Business, i.business_id).status != "active":
+        if not _can_reply(i, s.get_one(Business, i.business_id)):
             raise Problem("Replies are closed for this invitation.", 409)
         old = s.scalar(select(Rsvp).where(Rsvp.invitation_id == i.id, Rsvp.contact == data.contact))
         if not old and s.scalar(select(func.count()).select_from(Rsvp).where(Rsvp.invitation_id == i.id)) >= MAX_GUESTS:
             raise Problem("This guest list is full. Contact the host.", 409)
+        answers = read_answers(i.questions, data.answers) if data.answer != "no" else []
+        waiting = False
+        if data.answer == "yes" and (left := events.places_left(s, i, old)) is not None and data.guests > left:
+            # Somebody with a place who asks for more people keeps the place that they have.
+            if not i.waiting_list or old and old.answer == "yes" and not old.waiting:
+                raise Problem("This event is full." if left <= 0 else f"There {'is 1 place' if left == 1 else f'are {left} places'} left.", 409, field="guests")
+            waiting = True
         r = old or Rsvp(business_id=i.business_id, invitation_id=i.id, contact=data.contact)
         r.name, r.answer, r.updated_at = data.name, data.answer, now()
-        r.guests = 0 if data.answer == "no" else data.guests
+        r.guests, r.waiting, r.answers = 0 if data.answer == "no" else data.guests, waiting, answers
         s.add(r)
+        join = join_lines(i) if data.answer != "no" and not waiting else []
         s.commit()
-    return {"ok": True}
+    return {"ok": True, "waiting": waiting, "join": join}

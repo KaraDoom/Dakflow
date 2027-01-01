@@ -57,9 +57,9 @@ def dashboard(s: TenantDb, business_id: BusinessId):
     return {
         "missed_reminders": [{"id": a.id, "client": a.client_name, "phone": a.client_phone, "starts_at": a.starts_at,
                               "why": (x.bounce_detail or "The email came back") if x and x.bounced_at
-                              else x.server_response if x else a.email_problem} for a, x in missed],
+                              else x.server_response if x else a.email_problem} for a, x in {a.id: (a, x) for a, x in missed}.values()],
         "time_requests": s.scalar(select(func.count()).select_from(
-            coming.where(Appointment.requested_start.is_not(None)).subquery())),
+            coming.where(or_(Appointment.requested_start.is_not(None), Appointment.status == "pending")).subquery())),
         "coming": [{"id": a.id, "service": a.service_name, "client_name": a.client_name, "starts_at": a.starts_at,
                     "status": a.status} for a in s.scalars(coming.order_by(Appointment.starts_at).limit(5))],
         "timezone": biz.timezone, "held": held,

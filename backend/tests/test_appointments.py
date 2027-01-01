@@ -34,7 +34,7 @@ def make_shop(port, **kw):
     t.service = t.http.post("/api/services", json={"name": "Haircut", "minutes": 60}).json()["id"]
     r = t.http.put("/api/calendar", json={"enabled": True, "smtp_account_id": str(t.account), "hours": ALWAYS})
     assert r.status_code == 200, r.text
-    t.link = t.http.get("/api/calendar").json()["url"].split("/b/")[1]
+    t.link = t.http.get("/api/calendar").json()["url"].split("/book/")[1]
     return t
 
 
@@ -305,7 +305,7 @@ def test_suspended_business_takes_no_bookings_or_replies(shop):
 def test_take_down_booking_and_appointment(shop, admin):
     token = visit(shop, day(3)).json()["token"]
     http = Client()
-    for path in (f"/a/{token}", f"/b/{shop.link}", "/nothing/here"):
+    for path in (f"/a/{token}", f"/book/{shop.link}", "/nothing/here"):
         assert http.post("/api/public/abuse", json={"page_url": "http://localhost:3000" + path, "reason": "spam"}).status_code == 200
     rows = admin.get("/api/admin/abuse").json()["rows"]
     assert {r["page_kind"] for r in rows} == {"appointment", "booking", ""}

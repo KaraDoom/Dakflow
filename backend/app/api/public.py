@@ -123,7 +123,12 @@ PAGES = {"i": ("invoice", Invoice), "a": ("appointment", Appointment), "v": ("in
 
 
 def find_page(s, url: str):
-    found = re.match(r"/([iavbp])/([\w-]+)", url.removeprefix(settings().public_url))
+    path = url.removeprefix(settings().public_url)
+    page = re.match(r"/(?:book|embed)/([\w-]+)", path)
+    if page:
+        row = s.scalar(select(Calendar).where(Calendar.slug == page[1].lower()))
+        return ("booking", row) if row else ("", None)
+    found = re.match(r"/([iavbp])/([\w-]+)", path)
     if not found:
         return "", None
     kind, model = PAGES[found[1]]

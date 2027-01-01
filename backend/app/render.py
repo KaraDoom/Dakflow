@@ -94,6 +94,10 @@ def upi_url(snap: dict) -> str:
         "tn": f"Invoice {snap['number']}"}, quote_via=quote, safe="@")
 
 
+def upi_link(upi_id: str, name: str, amount, note: str) -> str:
+    return "upi://pay?" + urlencode({"pa": upi_id, "pn": name, "am": f"{amount:.2f}", "cu": "INR", "tn": note[:60]}, quote_via=quote, safe="@")
+
+
 def qr_data_uri(data: str) -> str:
     return segno.make(data, error="m").svg_data_uri(scale=4, border=2) if data else ""
 

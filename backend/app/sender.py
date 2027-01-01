@@ -289,6 +289,12 @@ def claim(account_id: UUID, take: bool = True) -> UUID | float | None:
                 finish(s, send, "failed", response=EXPIRED)
                 s.commit()
                 continue
+            if send.invitation_id:
+                from .events import over
+                if why := over(s, send):
+                    finish(s, send, "failed", response=why)
+                    s.commit()
+                    continue
             blocked = blocked_emails(s, biz.id, [send.to_email]).get(send.to_email)
             if blocked:
                 finish(s, send, "failed", response="Not sent: this person "

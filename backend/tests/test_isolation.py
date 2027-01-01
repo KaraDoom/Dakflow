@@ -30,11 +30,12 @@ def private_tries(a):
     appt = a.http.post("/api/appointments", json={
         "key": uuid4().hex, "service_id": service, "start": start.isoformat(), "smtp_account_id": str(a.account),
         "client_name": "Ravi", "client_email": "c@example.org"}).json()["id"]
-    event = {"title": "Opening", "starts_at": start.isoformat(), "place": "Pune"}
+    event = {"title": "Opening", "starts_at": start.isoformat(), "place": "Pune", "capacity": 1, "waiting_list": True}
     inv = a.http.post("/api/invitations", json={"key": uuid4().hex, "invitation": event}).json()["id"]
     token = a.http.get(f"/api/invitations/{inv}").json()["url"].split("/v/")[1]
     Client().post(f"/api/public/invitations/{token}/rsvp", json={"name": "Meera", "contact": "9876543210", "answer": "yes"})
-    guest = a.http.get(f"/api/invitations/{inv}/guests").json()["rows"][0]["id"]
+    Client().post(f"/api/public/invitations/{token}/rsvp", json={"name": "Nila", "contact": "9876543211", "answer": "yes"})
+    guest, second = (a.http.get(f"/api/invitations/{inv}/guests?answer={x}").json()["rows"][0]["id"] for x in ("yes", "waiting"))
     reminder = next(x.id for x in a.sends() if x.kind == "reminder")
     letter = a.http.post("/api/mailings", json={"key": uuid4().hex, "smtp_account_id": str(a.account), "subject": "Closed on Monday",
                                                 "message": "See you on Tuesday.", "emails": "y@example.org"}).json()["id"]
@@ -45,12 +46,17 @@ def private_tries(a):
         ("GET", f"/api/appointments/{appt}", None),
         ("POST", f"/api/emails/{reminder}/cancel", None),
         ("POST", f"/api/appointments/{appt}/move", {"start": (start + timedelta(days=1)).isoformat()}),
+        ("POST", f"/api/appointments/{appt}/way", {"kind": "in_person", "address": "Pune"}),
+        ("POST", f"/api/appointments/{appt}/guests", {"guests": [{"email": "g@example.org"}]}),
         ("POST", f"/api/appointments/{appt}/cancel", None),
         ("GET", f"/api/invitations/{inv}", None), ("PUT", f"/api/invitations/{inv}", event),
         ("GET", f"/api/invitations/{inv}/guests", None), ("GET", f"/api/invitations/{inv}/guests.csv", None),
+        ("POST", f"/api/invitations/{inv}/guests/{second}/place", None),
         ("DELETE", f"/api/invitations/{inv}/guests/{guest}", None), ("POST", f"/api/invitations/{inv}/rsvp", {"open": True}),
         ("DELETE", f"/api/invitations/{inv}/image", None),
         ("POST", f"/api/invitations/{inv}/send", {"key": uuid4().hex, "smtp_account_id": str(a.account), "emails": "z@example.org"}),
+        ("POST", f"/api/invitations/{inv}/news", {"key": uuid4().hex, "smtp_account_id": str(a.account)}),
+        ("POST", f"/api/invitations/{inv}/cancel", {"key": uuid4().hex, "smtp_account_id": str(a.account)}),
     ]
 
 

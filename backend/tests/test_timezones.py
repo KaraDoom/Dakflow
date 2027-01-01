@@ -13,7 +13,7 @@ from app import scheduling, timeutil
 from app.config import settings
 from app.db import system_session, tenant_session
 from app.errors import Problem
-from app.models import Appointment, Business, Calendar, Invitation, Invoice, ProposalVersion, User
+from app.models import Appointment, Business, Calendar, Invitation, Invoice, ProposalVersion, Service, User
 from app.sender import run_account
 from app.timeutil import moment_of, now, read_zone, zone_label, zones
 from conftest import OWNER, PASSWORD, Client, Tenant
@@ -228,14 +228,15 @@ def test_free_times_on_a_day_when_clocks_change(smtp, monkeypatch, day, hours):
     freeze(monkeypatch, datetime.combine(day - timedelta(days=2), time(12), UTC))
     with system_session() as s:
         c = s.get_one(Calendar, shop.id)
-        free = scheduling.free_times(s, c, 60, day, 1)[day.isoformat()]
+        r = scheduling.rules(c, s.get_one(Service, shop.service))
+        free = scheduling.free_times(s, c, r, day, 1)[day.isoformat()]
         real = [t.astimezone(UTC) for t in free]
         # Open from 00:00 to 23:30, one hour each, every 30 minutes.
         assert len(set(real)) == len(real) == hours * 2 - 2
         assert {b - a for a, b in zip(real, real[1:])} == {timedelta(minutes=30)}
         assert {t.astimezone(ZoneInfo(NEW_YORK)).date() for t in real} == {day}
         # Everything that is offered can be booked, also the hour that comes twice.
-        assert all(scheduling.is_free(s, c, 60, t) for t in real)
+        assert all(scheduling.is_free(s, c, r, t) for t in real)
 
 
 def test_reminder_is_24_real_hours_before_a_clock_change(smtp):

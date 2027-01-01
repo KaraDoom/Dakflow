@@ -54,20 +54,34 @@ def _stamp(d: datetime) -> str:
     return d.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
-def _calendar(method: str, uid: str, title: str, account: SmtpAccount, lines: list[str]) -> str:
-    organizer = _line(account.from_name).replace('"', "")
+def _calendar(method: str, uid: str, title: str, name: str, email: str, lines: list[str]) -> str:
+    organizer = _line(name).replace('"', "")
     return "\r\n".join(map(_fold, [
         "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Clivoy//EN", "CALSCALE:GREGORIAN", f"METHOD:{method}", "BEGIN:VEVENT",
         f"UID:{uid}@clivoy", f"DTSTAMP:{_stamp(now())}", f"SUMMARY:{_ics_text(title)}",
-        f'ORGANIZER;CN="{organizer}":mailto:{account.from_email}', *lines, "END:VEVENT", "END:VCALENDAR"])) + "\r\n"
+        f'ORGANIZER;CN="{organizer}":mailto:{email}', *lines, "END:VEVENT", "END:VCALENDAR"])) + "\r\n"
 
 
-def event_file(i: Invitation, account: SmtpAccount) -> str:
-    """Guests reply on the page, not in their calendar, so this only adds the event. An invitation has no end time,
-    so none is made up."""
-    return _calendar("PUBLISH", str(i.id), i.title, account, [
-        f"DTSTART:{_stamp(i.starts_at)}", "SEQUENCE:0", "STATUS:CONFIRMED", f"LOCATION:{_ics_text(i.place)}",
-        f"DESCRIPTION:{_ics_text('See the invitation and reply: ' + invitation_url(i))}", f"URL:{invitation_url(i)}"])
+def place_line(i: Invitation) -> str:
+    """Where the event is, without the link, which only guests who say yes get."""
+    return {"video": "Online", "phone": "By phone", "both": f"{_line(i.place)}, or online"}.get(i.mode, _line(i.place))
+
+
+def join_lines(i: Invitation) -> list[str]:
+    """How to join, for guests who are coming."""
+    lines = [f"Join online: {i.link}" if i.link else "The link follows later."] if i.mode in ("video", "both") else []
+    return [f"Call {_line(i.phone)}"] if i.mode == "phone" and i.phone else lines
+
+
+def event_file(i: Invitation, name: str, email: str, cancel: bool = False, joining: bool = False) -> str:
+    """Guests reply on the page, not in their calendar, so this only adds the event. An invitation without an end time
+    gets none, because a made-up one would be wrong."""
+    place = i.link if joining and i.link and i.mode == "video" else place_line(i)
+    about = " ".join([*(join_lines(i) if joining else []), "See the invitation and reply: " + invitation_url(i)])
+    return _calendar("CANCEL" if cancel else "PUBLISH", str(i.id), i.title, name, email, [
+        f"DTSTART:{_stamp(i.starts_at)}", *([f"DTEND:{_stamp(i.ends_at)}"] if i.ends_at else []),
+        f"SEQUENCE:{i.sequence}", f"STATUS:{'CANCELLED' if cancel else 'CONFIRMED'}", f"LOCATION:{_ics_text(place)}",
+        f"DESCRIPTION:{_ics_text(about)}", f"URL:{invitation_url(i)}"])
 
 
 def _attach_calendar(m: EmailMessage, ics: str, method: str, name: str) -> None:
@@ -76,12 +90,31 @@ def _attach_calendar(m: EmailMessage, ics: str, method: str, name: str) -> None:
     m.add_attachment(ics.encode(), maintype="application", subtype="ics", filename=name)
 
 
-def calendar_file(a: Appointment, account: SmtpAccount, business: str, cancel: bool) -> str:
-    return _calendar("CANCEL" if cancel else "REQUEST", str(a.id), f"{a.service_name} with {business}", account, [
+def way_lines(a: Appointment, biz: Business) -> tuple[str, list[str]]:
+    """Where the meeting is, in one line for a calendar, and how to take part, for an email. Nothing that a visitor
+    typed is in here: not their phone number and not their address."""
+    w = a.way
+    if w["kind"] == "phone":
+        number = w.get("phone") or biz.phone
+        text = f"Phone call. Call us at {_line(number)}." if w["caller"] == "client" else "Phone call. We will call you."
+        return text.rstrip("."), [text]
+    if w["kind"] == "video":
+        return w["link"] or "Video call", [f"Video call: {w['link']}"] if w["link"] else ["Video call. We will send you the link before it starts."]
+    if w["kind"] == "client_place":
+        return "At your address", ["At your address."]
+    place = _line(w.get("address") or biz.address)
+    return place, [place] if place else []
+
+
+def calendar_file(a: Appointment, biz: Business, name: str, email: str, to: str, cancel: bool = False) -> str:
+    """Each person gets a file that names only themselves."""
+    place, how = way_lines(a, biz)
+    client = to == a.client_email
+    about = " ".join([*how, *([f"Confirm, cancel or ask for another time: {appointment_url(a)}"] if client else [])])
+    return _calendar("CANCEL" if cancel else "REQUEST", str(a.id), f"{a.service_name} with {biz.name}", name, email, [
         f"DTSTART:{_stamp(a.starts_at)}", f"DTEND:{_stamp(a.ends_at)}", f"SEQUENCE:{a.sequence}",
-        f"STATUS:{'CANCELLED' if cancel else 'CONFIRMED'}",
-        f"ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=FALSE:mailto:{a.client_email}",
-        f"DESCRIPTION:{_ics_text('Confirm, cancel or ask for another time: ' + appointment_url(a))}"])
+        f"STATUS:{'CANCELLED' if cancel else 'CONFIRMED'}", *([f"LOCATION:{_ics_text(place)}"] if place else []),
+        f"ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=FALSE:mailto:{to}", f"DESCRIPTION:{_ics_text(about)}"])
 
 
 def _message(account: SmtpAccount, send: Send, business: str, subject: str, template: str, **values) -> EmailMessage:
@@ -122,32 +155,59 @@ def build(s, account: SmtpAccount, send: Send) -> bytes:
         return m.as_bytes(policy=MAIL)
 
     biz = s.get_one(Business, send.business_id)
-    if send.kind == "invitation":
-        i = s.get_one(Invitation, send.invitation_id)
-        m = _message(account, send, biz.name, f"Invitation: {i.title}", "notice", heading=i.title,
-                     lines=[nice_time(i.starts_at, i.timezone), i.place], body=i.message, url=invitation_url(i),
-                     button="See the invitation and reply", contact=biz.email)
-        _attach_calendar(m, event_file(i, account), "PUBLISH", "invitation.ics")
-        return m.as_bytes(policy=MAIL)
+    if send.invitation_id:
+        return _event(s, account, send, biz).as_bytes(policy=MAIL)
 
-    if send.kind == "mailing":
+    if send.mailing_id:
         letter = s.get_one(Mailing, send.mailing_id)
         return _message(account, send, biz.name, letter.subject, "notice", heading=letter.subject, lines=[], body=letter.body,
-                        contact=biz.email, address=_line(biz.address)).as_bytes(policy=MAIL)
+                        url=letter.url, button="Choose a time", contact=biz.email, address=_line(biz.address)).as_bytes(policy=MAIL)
 
+    return _appointment(s, account, send, biz).as_bytes(policy=MAIL)
+
+
+HEADINGS = {"booking": "Your appointment is booked", "asked": "We got your booking request", "declined": "Your booking was not accepted",
+            "change": "Your appointment has changed", "cancel": "Your appointment is cancelled",
+            "reminder": "Your appointment is coming up", "kept": "Your appointment time stays the same"}
+
+
+def _appointment(s, account: SmtpAccount, send: Send, biz: Business) -> EmailMessage:
     a = s.get_one(Appointment, send.appointment_id)
-    zone = biz.timezone
-    heading = {"booking": "Your appointment is booked", "change": "Your appointment has a new time",
-               "cancel": "Your appointment is cancelled", "reminder": "Your appointment is coming up",
-               "kept": "Your appointment time stays the same"}[send.kind]
-    body = {"cancel": "", "kept": "The time you asked for is not possible. You can ask for another one on your appointment page."}.get(
-        send.kind, "You can confirm, cancel or ask for another time on your appointment page.")
-    m = _message(account, send, biz.name, f"{heading}: {a.service_name} with {biz.name}", "notice", heading=heading,
-                 lines=[a.service_name, nice_time(a.starts_at, zone), *(_line(x) for x in [biz.address] if x)],
-                 body=body,
-                 url=appointment_url(a), button="Open appointment", contact=biz.email)
-    if send.kind not in ("reminder", "kept"):
+    client, over = send.to_email == a.client_email, send.kind in ("cancel", "declined")
+    body = {"cancel": "", "declined": "", "asked": "This is not booked yet. We will email you when it is accepted.",
+            "kept": "The time you asked for is not possible. You can ask for another one on your appointment page."}.get(
+        send.kind, "You can confirm, cancel or ask for another time on your appointment page." if client else "")
+    if send.kind in ("cancel", "declined", "change") and a.message:
+        body = f"{a.message}\n\n{body}".strip()
+    times = [nice_time(a.starts_at, biz.timezone)]
+    # A call can be between two places with different clocks. The zone is picked from a list, not typed.
+    if client and a.client_zone not in ("", biz.timezone) and a.way["kind"] in ("phone", "video"):
+        times.insert(0, nice_time(a.starts_at, a.client_zone))
+    price = [f"Price: {money(a.price, a.currency)}"] if a.price and client and not over else []
+    m = _message(account, send, biz.name, f"{HEADINGS[send.kind]}: {a.service_name} with {biz.name}", "notice",
+                 heading=HEADINGS[send.kind], lines=[a.service_name, *times, *([] if over else way_lines(a, biz)[1]), *price], body=body,
+                 url=appointment_url(a) if client else "", button="Open appointment", contact=biz.email)
+    if send.kind in ("booking", "change", "cancel"):
         cancel = send.kind == "cancel"
-        method = "CANCEL" if cancel else "REQUEST"
-        _attach_calendar(m, calendar_file(a, account, biz.name, cancel), method, "appointment.ics")
-    return m.as_bytes(policy=MAIL)
+        _attach_calendar(m, calendar_file(a, biz, account.from_name, account.from_email, send.to_email, cancel),
+                         "CANCEL" if cancel else "REQUEST", "appointment.ics")
+    return m
+
+
+def _event(s, account: SmtpAccount, send: Send, biz: Business) -> EmailMessage:
+    i = s.get_one(Invitation, send.invitation_id)
+    heading = {"invitation": i.title, "event_remind": f"Coming up: {i.title}", "event_change": f"Changed: {i.title}",
+               "event_cancel": f"Cancelled: {i.title}", "event_place": f"You have a place: {i.title}"}[send.kind]
+    subject = f"Invitation: {i.title}" if send.kind == "invitation" else heading
+    cancel, joining = send.kind == "event_cancel", send.kind in ("event_remind", "event_change", "event_place")
+    when = nice_time(i.starts_at, i.timezone)
+    if i.ends_at:
+        when = f"{when}, until {nice_time(i.ends_at, i.timezone)}"
+    lines = [when, place_line(i), *(join_lines(i) if joining else [])]
+    if send.kind == "invitation" and i.reply_by:
+        lines.append(f"Please reply by {nice_time(i.reply_by, i.timezone)}")
+    body = i.message if send.kind == "invitation" else send.message
+    m = _message(account, send, biz.name, subject, "notice", heading=heading, lines=lines, body=body, url="" if cancel else invitation_url(i),
+                 button="See the invitation and reply" if send.kind == "invitation" else "See the invitation", contact=biz.email)
+    _attach_calendar(m, event_file(i, account.from_name, account.from_email, cancel, joining), "CANCEL" if cancel else "PUBLISH", "invitation.ics")
+    return m
