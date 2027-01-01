@@ -12,7 +12,7 @@ export default function AdminHome() {
       <span>{d.stop_all ? <strong>All sending is stopped. Queued emails wait until you allow it again.</strong> : "Sending is on for all customers."}</span>
       {d.stop_all ? <Confirm busy={busy} label="Allow sending again" question="Queued emails will start to go out." yes="Allow sending" onYes={() => flip(false)} />
         : <Confirm danger busy={busy} label="Stop all sending" question="Stop every customer’s emails?" yes="Stop all" onYes={() => flip(true)} />}</Note>
-    {!d.check_inbox_ready && <Note kind="warn"><span><strong>The check inbox is not set up.</strong> Every new address stays at 10 emails a day until you add it.</span><Link className="btn" href="/admin/set-up">Set it up</Link></Note>}
+    {!d.check_inbox_ready && <Note kind="warn"><span><strong>The check inbox is not set up.</strong> Every new address stays at 10 emails a day until you add it, or until you set a number on the customer’s page.</span><Link className="btn" href="/admin/set-up">Set it up</Link></Note>}
     {!d.booking_ready && <Note kind="warn"><span><strong>Online booking is closed for every customer.</strong> It opens when you save two free Cloudflare keys.</span><Link className="btn" href="/admin/set-up">Set it up</Link></Note>}
     {d.mail_problem && <Note kind="error"><span className="wrap"><strong>Clivoy’s own emails are failing, so password links do not arrive.</strong> {d.mail_problem}</span><Link className="btn" href="/admin/set-up">Fix it</Link></Note>}
     <ul className="steps">{([

@@ -384,11 +384,13 @@ def book(token: str, data: PublicBooking, request: Request):
             about = _shown_proposal(s, data.proposal, biz.id)
             a.proposal_id = about.proposal_id if about else None
             activity.record(s, "visitor", "Appointment booked", "", biz.id)
-            return {"token": a.public_token, "emailed": not a.email_problem, "id": str(a.id)}
+            confirmation = s.scalar(select(Send).where(Send.appointment_id == a.id, Send.kind == "booking"))
+            held = sender.waiting_for(s, confirmation) if confirmation else None
+            return {"token": a.public_token, "emailed": not a.email_problem, "late": held is not None, "id": str(a.id)}
         result = once(s, biz.id, f"public:{data.key}"[:80], make)
         s.commit()
         _start_sending(s, UUID(result["id"]))
-    return {"token": result["token"], "emailed": result["emailed"]}
+    return {"token": result["token"], "emailed": result["emailed"], "late": result.get("late", False)}
 
 
 def _public(s, token: str) -> tuple[Appointment, Calendar, Business]:

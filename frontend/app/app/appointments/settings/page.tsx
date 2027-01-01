@@ -16,6 +16,7 @@ export default function BookingSettings() {
       <Services rows={d.services} reload={from.reload} />
       <Hours start={d} reload={from.reload} />
       <Blocked rows={d.blocked} reload={from.reload} />
+      <Online start={d} reload={from.reload} />
     </>}</Load></>;
 }
 
@@ -34,12 +35,11 @@ function Services({ rows, reload }: { rows: any[]; reload: () => Promise<void> }
 }
 
 function Hours({ start, reload }: { start: any; reload: () => Promise<void> }) {
-  const [hours, setHours] = useState<[string, string][][]>(start.hours), [enabled, setEnabled] = useState(start.enabled);
-  const accounts = useAccounts(start.smtp_account_id ?? ""), { busy, error, run } = useAction(), [saved, setSaved] = useState(false);
-  useEffect(() => setSaved(false), [hours, enabled, accounts.chosen]);
+  const [hours, setHours] = useState<[string, string][][]>(start.hours), { busy, error, run } = useAction(), [saved, setSaved] = useState(false);
+  useEffect(() => setSaved(false), [hours]);
   const change = (day: number, value: [string, string][]) => setHours(hours.map((h, n) => n === day ? value : h));
-  return <><form className="section" noValidate onSubmit={(e) => { e.preventDefault(); run(async () => {
-    await api("PUT", "/calendar", { enabled, smtp_account_id: accounts.chosen || null, hours }); await reload(); setSaved(true); }); }}>
+  return <form className="section" noValidate onSubmit={(e) => { e.preventDefault(); run(async () => {
+    await api("PUT", "/calendar", { hours }); await reload(); setSaved(true); }); }}>
     <h2>Working hours</h2>
     <p className="muted">In {zoneLabel(start.timezone)}. <Link href="/app/settings">Change time zone</Link></p>
     <ul className="hours">{DAYS.map((name, d) => <li key={name}>
@@ -49,13 +49,22 @@ function Hours({ start, reload }: { start: any; reload: () => Promise<void> }) {
         <input className="input" type="time" aria-label={`${name}, closes`} value={b} onChange={(e) => change(d, hours[d].map((x, i) => i === n ? [a, e.target.value] : x))} />
         {n > 0 ? <Button onClick={() => change(d, hours[d].filter((_, i) => i !== n))}>Remove</Button> : hours[d].length < 3 && <Button onClick={() => change(d, [...hours[d], ["19:00", "21:00"]])}>Add more hours</Button>}</div>)}</div>
         : <span className="muted check">Closed</span>}</li>)}</ul>
+    <ErrorNote error={error} />{saved && <Note kind="ok"><span>Working hours saved.</span></Note>}
+    <div><Button main type="submit" busy={busy}>Save working hours</Button></div></form>;
+}
+
+function Online({ start, reload }: { start: any; reload: () => Promise<void> }) {
+  const [enabled, setEnabled] = useState(start.enabled), accounts = useAccounts(start.smtp_account_id ?? ""), { busy, error, run } = useAction(), [saved, setSaved] = useState(false);
+  useEffect(() => setSaved(false), [enabled, accounts.chosen]);
+  return <><form className="section" noValidate onSubmit={(e) => { e.preventDefault(); run(async () => {
+    await api("PUT", "/calendar", { enabled, smtp_account_id: accounts.chosen || null }); await reload(); setSaved(true); }); }}>
     <div className="form">
       <h2>Online booking</h2>
-      <label className="check"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /><span>Let clients book with my link<span className="help" style={{ display: "block" }}>They see only your free times, from 2 hours to 60 days ahead.</span></span></label>
-      {!start.captcha_ready && <Note kind="warn"><span>Online booking is not switched on for Clivoy yet. Contact us.</span></Note>}
+      {!start.captcha_ready && <Note kind="warn"><span>Clients cannot book by themselves yet, because we have not switched this on. Contact us. You can already add appointments yourself.</span></Note>}
+      <label className="check"><input type="checkbox" checked={enabled} disabled={!start.captcha_ready && !start.enabled} onChange={(e) => setEnabled(e.target.checked)} /><span>Let clients book with my link<span className="help" style={{ display: "block" }}>They see only your free times, from 2 hours to 60 days ahead.</span></span></label>
       <AccountField from={accounts} />
       <ErrorNote error={error} />{saved && <Note kind="ok"><span>Saved.</span></Note>}
-      <div><Button main type="submit" busy={busy}>Save hours and booking</Button></div></div></form>
+      <div><Button type="submit" busy={busy} disabled={!start.captcha_ready && !start.enabled}>Save online booking</Button></div></div></form>
     {start.enabled && !start.taken_down && <section className="section"><h2>Your booking link</h2><p><a href={start.url} target="_blank" rel="noreferrer" className="wrap">{start.url}</a></p><Share url={start.url} text="Book an appointment" /></section>}</>;
 }
 

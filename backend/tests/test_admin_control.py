@@ -1,14 +1,18 @@
 """What the super admin can set up, see and do, and that nobody else can."""
+from datetime import timedelta
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import select, text
+from sqlalchemy.exc import DBAPIError
 
-from app import captcha, services, tasks
+from app import captcha, ledger, sender, services, tasks
 from app.config import settings
-from app.db import system_session
-from app.models import Activity, LoginSession, ServiceSettings
-from conftest import Client, Tenant
+from app.db import system_session, tenant_session
+from app.models import TENANT_TABLES, Activity, LoginSession, ServiceSettings, Subscription
+from app.timeutil import now
+from conftest import PASSWORD, Client, Tenant
+from test_isolation import private_tries
 
 KEYS = {"turnstile_site_key": "0x4AAAAAAA-site", "turnstile_secret_key": "0x4AAAAAAA-secret"}
 
@@ -194,3 +198,151 @@ def test_a_business_cannot_read_the_set_up(admin, tenant, smtp):
     admin.put("/api/admin/services/email", json=mail_server(smtp))
     with tenant_session(tenant.id) as s:
         assert s.execute(text("SELECT count(*) FROM service_settings")).scalar() == 0
+
+
+def test_hours_are_saved_without_online_booking(tenant, monkeypatch):
+    monkeypatch.setattr(settings(), "environment", "production")  # and no Cloudflare keys
+    tenant.http.post("/api/services", json={"name": "Haircut", "minutes": 30})
+    hours = [[["08:00", "12:00"]]] + [[]] * 6
+    assert tenant.http.put("/api/calendar", json={"hours": hours}).status_code == 200
+    refused = tenant.http.put("/api/calendar", json={"enabled": True, "smtp_account_id": str(tenant.account)})
+    assert refused.status_code == 409
+    d = tenant.http.get("/api/calendar").json()
+    assert d["hours"] == hours and not d["enabled"]
+    monkeypatch.setattr(settings(), "environment", "test")
+    assert tenant.http.put("/api/calendar", json={"enabled": True, "smtp_account_id": str(tenant.account)}).status_code == 200
+    assert tenant.http.get("/api/calendar").json()["hours"] == hours
+    assert tenant.http.put("/api/calendar", json={"hours": [[]] * 7}).status_code == 400  # clients could book nothing
+
+
+# --- Undo a payment -----------------------------------------------------------------------
+
+def pay(admin, t, **more):
+    r = admin.post(f"/api/admin/customers/{t.id}/payments", json={
+        "key": uuid4().hex, "kind": "plan", "plan_code": "growth", "interval": "monthly", "start": "now", "amount": "12.00",
+        "paid_on": now().date().isoformat(), "method": "UPI", "reference": "x", **more})
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def undo(admin, id):
+    return admin.post(f"/api/admin/payments/{id}/undo")
+
+
+def test_undoing_an_upgrade_brings_the_old_plan_back(admin, tenant, smtp):
+    tenant.send(tenant.invoice())
+    sender.run_account(tenant.account)
+    before = tenant.usage()
+    wrong = pay(admin, tenant)
+    assert tenant.usage()["plan_name"] != before["plan_name"]
+    tenant.send(tenant.invoice())  # one email from the wrong plan is waiting
+    assert undo(admin, wrong).status_code == 200
+    after = tenant.usage()
+    assert {k: after[k] for k in ("plan_name", "plan_left", "plan_ends_at")} == {k: before[k] for k in ("plan_name", "plan_left", "plan_ends_at")}
+    sender.run_account(tenant.account)  # the waiting one still goes out
+    assert len(smtp.messages) == 2 and tenant.usage()["plan_left"] == before["plan_left"] and tenant.usage()["held"] == 0
+    assert undo(admin, wrong).status_code == 409
+    rows = admin.get(f"/api/admin/customers/{tenant.id}").json()["payments"]
+    assert [bool(r["undone_at"]) for r in rows] == [True, False]
+
+
+def test_undoing_other_payments(admin, tenant):
+    left = tenant.usage()["left"]
+    extra = pay(admin, tenant, kind="extra", plan_code="", interval="", packs=2)
+    assert tenant.usage()["extra_left"] > 0
+    undo(admin, extra)
+    assert tenant.usage()["left"] == left and tenant.usage()["extra_left"] == 0
+    # Two plans are booked for later. Without the first, the second moves up.
+    first, _ = pay(admin, tenant, start="after"), pay(admin, tenant, start="after", plan_code="starter")
+    ends = tenant.usage()["plan_ends_at"]
+    undo(admin, first)
+    upcoming = admin.get(f"/api/admin/customers/{tenant.id}").json()["upcoming"]
+    assert [x["starts_at"][:19] for x in upcoming] == [ends[:19]]
+    # Without the running plan, the next one starts now.
+    running = admin.get(f"/api/admin/customers/{tenant.id}").json()["payments"][-1]["id"]
+    undo(admin, running)
+    page = admin.get(f"/api/admin/customers/{tenant.id}").json()
+    assert page["upcoming"] == [] and page["usage"]["plan_name"] and page["usage"]["plan_left"] == page["usage"]["plan_granted"]
+    undo(admin, next(p["id"] for p in page["payments"] if not p["undone_at"]))
+    assert tenant.usage()["plan_name"] is None and tenant.send(tenant.invoice()).status_code == 409
+
+
+def test_a_payment_can_only_be_marked_as_undone(admin, tenant):
+    id = admin.get(f"/api/admin/customers/{tenant.id}").json()["payments"][0]["id"]
+    for session, sql in ((system_session, "UPDATE payments SET amount = 1"), (system_session, "DELETE FROM payments"),
+                         (lambda: tenant_session(tenant.id), "UPDATE payments SET undone_at = now()")):
+        with session() as s, pytest.raises(DBAPIError):
+            s.execute(text(sql))
+    assert tenant.http.post(f"/api/admin/payments/{id}/undo").status_code == 401
+
+
+# --- Sign-in email ------------------------------------------------------------------------
+
+def test_admin_changes_the_sign_in_email(admin, tenant, smtp, outbox):
+    url, other = f"/api/admin/customers/{tenant.id}/contact", Tenant(port=smtp.port)
+    assert admin.put(url, json={"login_email": other.email}).json()["field"] == "login_email"
+    tenant.http.post("/api/auth/forgot", json={"email": tenant.email})
+    assert admin.put(url, json={"login_email": "New@Example.org", "contact_name": "Asha"}).status_code == 200
+    assert tenant.http.get("/api/me").status_code == 401 and other.http.get("/api/me").status_code == 200
+    sign_in = lambda email: Client().post("/api/auth/login", json={"email": email, "password": PASSWORD}).status_code
+    assert sign_in("new@example.org") == 200 and sign_in(tenant.email) != 200
+    page = admin.get(f"/api/admin/customers/{tenant.id}").json()
+    assert (page["login_email"], page["contact_name"]) == ("new@example.org", "Asha")
+    assert other.http.put(url, json={"login_email": "x@example.org"}).status_code == 401
+
+
+# --- Delete a customer --------------------------------------------------------------------
+
+def rows_of(t):
+    with system_session() as s:
+        return {table: n for table, column in TENANT_TABLES.items()
+                if (n := s.scalar(text(f"SELECT count(*) FROM {table} WHERE {column} = :id"), {"id": t.id}))}
+
+
+def fill(t):
+    """Something in every table."""
+    for method, path, body in private_tries(t):
+        if path.endswith(("/cancel", "/image")) or "/guests/" in path:
+            continue
+        t.http.request(method, path, json=body)
+    t.http.post("/api/blocked-dates", json={"first": (now() + timedelta(days=30)).date().isoformat()})
+    t.http.put("/api/calendar", json={"enabled": True, "smtp_account_id": str(t.account)})
+    t.send(t.invoice())
+    sender.run_account(t.account)
+    with system_session() as s:
+        sender.suppress(s, t.id, "gone@example.org", "opt_out")
+        s.commit()
+
+
+def test_deleting_a_customer_leaves_only_the_payments(admin, smtp):
+    gone, stays = Tenant("Asha Studio", port=smtp.port), Tenant("Bilal Traders", port=smtp.port)
+    fill(gone), fill(stays)
+    before, url = rows_of(stays), f"/api/admin/customers/{gone.id}"
+    assert {"ledger", "sends", "invoices", "invoice_files", "appointments", "invitations", "rsvps", "suppressions"} <= rows_of(gone).keys()
+    assert admin.post(f"{url}/delete", json={"name": "Bilal Traders"}).json()["field"] == "name" and rows_of(gone)["invoices"]
+    assert stays.http.post(f"{url}/delete", json={"name": "Asha Studio"}).status_code == 401
+    assert admin.post(f"{url}/delete", json={"name": " asha studio "}).status_code == 200
+    assert rows_of(gone) == {"businesses": 1, "payments": 1} and rows_of(stays) == before
+    with system_session() as s:
+        row = s.execute(text("SELECT status, name, email, contact_name, address, phone, upi_id FROM businesses WHERE id = :i"), {"i": gone.id}).one()
+        assert tuple(row) == ("deleted", "Asha Studio", "", "", "", "", "")
+        assert s.scalar(text("SELECT count(*) FROM activity WHERE business_id = :i"), {"i": gone.id}) == 1
+    assert gone.http.get("/api/me").status_code == 401 and stays.http.get("/api/me").status_code == 200
+    assert [c["name"] for c in admin.get("/api/admin/customers").json()["rows"]] == ["Bilal Traders"]
+    for r in (admin.get(url), admin.put(url, json={"status": "active"}), admin.post(f"{url}/open"), admin.post(f"{url}/delete", json={"name": "Asha Studio"})):
+        assert r.status_code == 404
+    paid = admin.get("/api/admin/payments").json()["rows"]
+    assert sorted((p["business"], p["deleted"]) for p in paid) == [("Asha Studio", True), ("Bilal Traders", False)]
+    assert undo(admin, next(p["id"] for p in paid if p["deleted"])).status_code == 404
+    assert sender.run_account(gone.account) is None  # a worker that still had the address
+    assert admin.get("/api/admin/dashboard").status_code == 200 and admin.get("/api/admin/activity").status_code == 200
+
+
+def test_only_the_admin_scope_can_erase(tenant, smtp):
+    other = Tenant(port=smtp.port)
+    for who in (other.id, tenant.id):
+        with tenant_session(tenant.id) as s, pytest.raises(DBAPIError):
+            s.execute(text("SELECT erase_business(:i)"), {"i": who})
+    with system_session() as s, pytest.raises(DBAPIError):
+        s.execute(text("SELECT set_config('app.erasing', :i, true)"), {"i": str(tenant.id)})
+        s.execute(text("DELETE FROM ledger"))

@@ -199,3 +199,55 @@ def add_extra(s: Session, payment: Payment, emails: int) -> None:
     s.add(a)
     s.flush()
     _entry(s, a, "grant", available=emails, note="Extra emails")
+
+
+def undo_payment(s: Session, payment: Payment) -> None:
+    """Take back what a payment gave. What was already sent stays counted. The business must be locked."""
+    at, business_id = now(), payment.business_id
+    refresh(s, business_id, at)
+    payment.undone_at = at
+    sub = s.scalar(select(Subscription).where(Subscription.payment_id == payment.id))
+    for a in s.scalars(select(Allowance).where(Allowance.business_id == business_id, (Allowance.payment_id == payment.id)
+                                               | (Allowance.subscription_id == (sub and sub.id)))):
+        if a.valid_to is None or a.valid_to > at:
+            a.valid_to = at
+    if sub:
+        ran = sub.starts_at <= at < sub.ends_at
+        sub.starts_at, sub.ends_at = min(sub.starts_at, at), min(sub.ends_at, at)
+        s.flush()
+        if ran:
+            _bring_back(s, sub, at)
+        _close_gaps(s, business_id, at)
+    s.flush()
+    refresh(s, business_id, at)
+
+
+def _paid(business_id):
+    return (select(Subscription).join(Payment, Payment.id == Subscription.payment_id)
+            .where(Subscription.business_id == business_id, Payment.undone_at.is_(None)))
+
+
+def _bring_back(s, undone: Subscription, at) -> None:
+    """A plan that the undone one had cut short goes on again, with the emails that were left."""
+    old = s.scalar(_paid(undone.business_id).where(Subscription.ends_at == undone.starts_at, Subscription.id != undone.id)
+                   .order_by(Subscription.starts_at.desc()).limit(1))
+    if not old or add_months(old.starts_at, old.months) <= max(old.ends_at, at):
+        return
+    cut, old.ends_at = old.ends_at, add_months(old.starts_at, old.months)
+    for a in s.scalars(select(Allowance).where(Allowance.subscription_id == old.id, Allowance.valid_to == cut)):
+        a.valid_to = min(add_months(old.starts_at, a.month_index + 1), old.ends_at)
+        expired = s.scalar(select(func.coalesce(func.sum(LedgerEntry.available), 0)).where(
+            LedgerEntry.allowance_id == a.id, LedgerEntry.kind == "expire"))
+        if expired:
+            _entry(s, a, "grant", available=-expired, note=f"{old.plan_name} plan goes on")
+
+
+def _close_gaps(s, business_id, at) -> None:
+    """Plans that were booked for later start as soon as the one before them ends."""
+    running = active_subscription(s, business_id, at)
+    free = running.ends_at if running else at
+    for x in s.scalars(_paid(business_id).where(Subscription.starts_at > at)
+                       .order_by(Subscription.starts_at)).all():
+        x.starts_at, x.ends_at = free, add_months(free, x.months)
+        free = x.ends_at
+    s.flush()

@@ -40,7 +40,7 @@ await me.goto(`${BASE}/app/appointments/settings`); await me.getByText(/In New Y
 await me.getByLabel("Service name").fill("Book advice"); await me.getByLabel("Length in minutes").fill("60"); await press(me, "Add service"); await me.getByText("1 hour", { exact: true }).waitFor(); await shot(me, "zone-booking-settings");
 await me.goto(`${BASE}/app/email-accounts/new`); await me.getByLabel("Name for this account").fill("Main"); await me.getByLabel("From name").fill("Hudson Books"); await me.getByLabel("From email").fill(`shop-${id}@example.com`);
 await press(me, "Use the test mail server"); await me.getByLabel("Server", { exact: true }).fill(process.env.SMTP_HOST || "localhost"); await press(me, "Save and test"); await me.getByText("Working", { exact: true }).waitFor();
-await me.goto(`${BASE}/app/appointments/settings`); await me.getByLabel("Let clients book with my link").check(); await press(me, "Save hours and booking"); await me.getByRole("heading", { name: "Your booking link" }).waitFor();
+await me.goto(`${BASE}/app/appointments/settings`); await me.getByLabel("Let clients book with my link").check(); await press(me, "Save online booking"); await me.getByRole("heading", { name: "Your booking link" }).waitFor();
 const book = await me.locator('a[href*="/b/"]').first().getAttribute("href"), visitor = `visitor-${id}@example.org`;
 await guest.goto(book); await guest.getByText(/Times on .*\(New York time, GMT-[45]\)/).waitFor(); await guest.locator(".day:not([disabled])").nth(1).click(); await guest.locator(".slots").last().getByText("11:00 am", { exact: true }).click();
 await guest.getByRole("heading", { name: /11:00 am \(New York time, GMT-[45]\)/ }).waitFor(); await shot(guest, "zone-booking-phone");

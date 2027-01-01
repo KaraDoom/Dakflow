@@ -104,6 +104,18 @@ def update(id: UUID, data: InvitationIn, s: TenantDb):
     return {"ok": True}
 
 
+@router.delete("/invitations/{id}")
+def delete_invitation(id: UUID, s: TenantDb, business_id: BusinessId):
+    """Only one that nobody was emailed: the sent emails and their count keep pointing to the others."""
+    ledger.lock_business(s, business_id)
+    i = find(s, Invitation, id)
+    if s.scalar(select(Send.id).where(Send.invitation_id == id).limit(1)):
+        raise Problem("This invitation was emailed, so it cannot be deleted. You can close its replies.", 409)
+    s.delete(i)
+    s.commit()
+    return {"ok": True}
+
+
 @router.post("/invitations/{id}/image")
 def upload_image(id: UUID, s: TenantDb, file: Annotated[UploadFile, File()]):
     find(s, Invitation, id).image = picture(file, (1600, 1600), "JPEG")

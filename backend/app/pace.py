@@ -2,7 +2,7 @@
 
 Three numbers apply. The provider's own limit is typed by the customer and is never passed. An
 address whose SPF, DKIM and DMARC do not all pass has a small fixed limit. After that the limit
-climbs in steps while bounces stay low. A fixed number from the admin replaces the steps.
+climbs in steps while bounces stay low. A fixed number from the admin replaces both of these.
 """
 from collections import Counter
 from datetime import timedelta
@@ -33,9 +33,9 @@ def _step(a: SmtpAccount, step: int) -> int:
 
 def account_limit(biz: Business, a: SmtpAccount) -> int:
     """The most this address may send in a day. Reminders may pass it, up to the provider's limit."""
-    if not verified(a):
-        return min(limits()["unverified_daily_emails"], a.daily_limit)
-    return a.daily_limit if biz.daily_limit is not None else min(_step(a, a.warm_step), a.daily_limit)
+    if biz.daily_limit is not None:
+        return min(biz.daily_limit, a.daily_limit)
+    return min(_step(a, a.warm_step) if verified(a) else limits()["unverified_daily_emails"], a.daily_limit)
 
 
 def _total(biz: Business, accounts: list[SmtpAccount]) -> int:

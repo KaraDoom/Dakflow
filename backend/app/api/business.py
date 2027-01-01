@@ -12,12 +12,13 @@ from fastapi import APIRouter, File, Query, Response, UploadFile
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import object_session
 
 from .. import activity, bounces, domaincheck, invoicing, ledger, pace, providers, sender, tax
 from ..config import settings
 from ..errors import Problem
 from ..invoicing import Email, InvoiceIn
-from ..models import (Appointment, Batch, Business, Calendar, Invitation, Invoice, InvoiceFile, LedgerEntry, Payment, Proposal, ProposalVersion, Send, SmtpAccount,
+from ..models import (Appointment, Batch, Business, Calendar, Invitation, Invoice, InvoiceFile, LedgerEntry, Payment, Proposal, ProposalVersion, Send, Service, SmtpAccount,
                       Suppression, TaxCounter)
 from ..net import IMAP_PORTS, SMTP_PORTS
 from ..render import invoice_url, make_file, pdf_name, tax_of, CURRENCIES
@@ -42,6 +43,9 @@ def dashboard(s: TenantDb, business_id: BusinessId):
     counts = dict(s.execute(select(Invoice.status, func.count()).group_by(Invoice.status)).all())
     accounts = s.scalars(select(SmtpAccount).where(SmtpAccount.deleted_at.is_(None))).all()
     paused = s.scalar(select(func.count()).select_from(Batch).where(Batch.paused_reason != ""))
+    queued = dict(s.execute(select(Send.smtp_account_id, func.count()).where(
+        Send.status == "queued", Send.kind != "reminder").group_by(Send.smtp_account_id)).all())
+    held = [{"count": queued[a.id], **h} for a in accounts if a.id in queued and (h := sender.holding(s, biz, a)) and h["why"] != "account"]
     recent = s.scalars(select(Invoice).order_by(Invoice.created_at.desc(), Invoice.number.desc()).limit(6)).all()
     # Reminders that did not get through, until two days after the appointment.
     missed = s.execute(select(Appointment, Send).outerjoin(Send, and_(
@@ -58,7 +62,8 @@ def dashboard(s: TenantDb, business_id: BusinessId):
             coming.where(Appointment.requested_start.is_not(None)).subquery())),
         "coming": [{"id": a.id, "service": a.service_name, "client_name": a.client_name, "starts_at": a.starts_at,
                     "status": a.status} for a in s.scalars(coming.order_by(Appointment.starts_at).limit(5))],
-        "timezone": biz.timezone,
+        "timezone": biz.timezone, "held": held,
+        "has_services": bool(s.scalar(select(Service.id).where(Service.active).limit(1))),
         "unclear": s.scalar(select(func.count()).select_from(Send).where(Send.status == "unknown")),
         "usage": usage, "unpaid": sum(n for _, n, _ in owed),
         "unpaid_totals": [{"currency": c, "total": f"{total:.2f}"} for c, _, total in owed], "counts": counts,
@@ -80,7 +85,7 @@ def usage(s: TenantDb, business_id: BusinessId, p: int = 1):
             "history": [{"id": e.id, "at": e.created_at, "kind": e.kind, "available": e.available, "held": e.held,
                          "used": e.used, "note": e.note, "about": about} for e, about in rows],
             "payments": [{"id": x.id, "kind": x.kind, "plan": x.plan_code, "interval": x.interval, "amount": x.amount,
-                          "paid_on": x.paid_on, "method": x.method, "reference": x.reference} for x in payments]}
+                          "paid_on": x.paid_on, "method": x.method, "reference": x.reference, "undone_at": x.undone_at} for x in payments]}
 
 
 class SettingsIn(BaseModel):
@@ -247,6 +252,7 @@ def _smtp_row(s, a: SmtpAccount) -> dict:
     return {k: getattr(a, k) for k in keys} | {
         k: first if getattr(a, k) == "unchecked" else getattr(a, k) for k in domaincheck.CHECKS} | {
         "verified": pace.verified(a), "free_address": providers.is_free(a.from_email),
+        "fixed_limit": biz.daily_limit is not None, "today_left": sender.today_left(s, biz, a), "hold": sender.holding(s, biz, a),
         "today_limit": limit, "limit_reached": sent + kept >= limit, "reminders_today": kept,
         # The limit cannot grow while nobody can see the bounces.
         "needs_bounce_inbox": pace.verified(a) and biz.daily_limit is None and a.imap_status != "ok" and limit < a.daily_limit,
@@ -425,7 +431,7 @@ def send_row(x: Send, about: str = "") -> dict:
     return {"id": x.id, "batch_id": x.batch_id, "kind": x.kind, "about": about, "to": x.to_email,
             "about_id": x.proposal_version.proposal_id if x.proposal_version_id else x.invoice_id or x.appointment_id or x.invitation_id,
             "status": x.status, "code": x.server_code, "response": x.server_response, "attempts": x.attempts,
-            "not_before": x.not_before if x.status == "queued" else None,
+            "not_before": x.not_before if x.status == "queued" else None, "hold": sender.waiting_for(object_session(x), x),
             "at": x.finished_at or x.claimed_at or x.created_at, "bounced_at": x.bounced_at,
             "bounce_kind": x.bounce_kind, "bounce_detail": x.bounce_detail}
 

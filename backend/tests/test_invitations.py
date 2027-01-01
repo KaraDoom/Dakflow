@@ -1,5 +1,6 @@
 import io
 from datetime import timedelta
+from email import message_from_bytes, policy
 from uuid import uuid4
 
 import pytest
@@ -127,3 +128,25 @@ def test_past_or_taken_down_invitations(tenant, admin):
     assert Client().get(f"/api/public/invitations/{token}").status_code == 404 and answer(token).status_code == 404
     assert mail(tenant, id, "b@example.org").status_code == 409
     assert run_account(tenant.account) is None and tenant.usage()["held"] == 0
+
+
+def test_email_has_a_calendar_file(tenant, smtp):
+    id, _ = create(tenant, title="Opening; day,\nEND:VEVENT")
+    mail(tenant, id, "a@example.org")
+    run_account(tenant.account)
+    m = message_from_bytes(smtp.messages[0][1], policy=policy.default)
+    files = list(m.iter_attachments())
+    assert [f.get_filename() for f in files] == ["invitation.ics"]
+    ics = files[0].get_content().decode()
+    assert "METHOD:PUBLISH" in ics and ics.count("\r\nEND:VEVENT") == 1 and "DTSTART:" in ics and "DTEND" not in ics
+    assert "ATTENDEE" not in ics  # guests never see each other
+    assert any(part.get_content_type() == "text/calendar" for part in m.walk())
+
+
+def test_only_an_invitation_that_was_not_emailed_can_be_deleted(tenant, smtp):
+    (draft, _), (sent, _) = create(tenant), create(tenant)
+    assert Tenant(port=smtp.port).http.delete(f"/api/invitations/{draft}").status_code == 404
+    assert tenant.http.delete(f"/api/invitations/{draft}").status_code == 200
+    assert tenant.http.get(f"/api/invitations/{draft}").status_code == 404
+    mail(tenant, sent, "a@example.org")
+    assert tenant.http.delete(f"/api/invitations/{sent}").status_code == 409

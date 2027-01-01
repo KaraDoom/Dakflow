@@ -1,5 +1,5 @@
 "use client";
-import { CalendarDays, FileSignature, FileText, House, Mail, MailOpen, Settings } from "lucide-react";
+import { AtSign, CalendarDays, FileSignature, FileText, House, Mail, MailOpen, Settings } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { NavLink, Shell, Tabs } from "@/components/shell";
 import { Button, Empty, Note } from "@/components/ui";
@@ -7,9 +7,10 @@ import { api, useApi } from "@/lib/api";
 import { setZone } from "@/lib/format";
 
 const LINKS: NavLink[] = [{ href: "/app", text: "Home", icon: House }, { href: "/app/proposals", text: "Proposals", icon: FileSignature }, { href: "/app/invoices", text: "Invoices", icon: FileText }, { href: "/app/appointments", text: "Appointments", icon: CalendarDays },
-  { href: "/app/invitations", text: "Invitations", icon: MailOpen }, { href: "/app/emails", text: "Sent emails", icon: Mail }];
-const MORE: NavLink[] = [{ href: "/app/settings", text: "Settings", icon: Settings, also: ["/app/email-accounts", "/app/usage"] }];
-const SETTINGS: [string, string][] = [["/app/settings", "Business"], ["/app/email-accounts", "Email accounts"], ["/app/usage", "Plan"]];
+  { href: "/app/invitations", text: "Invitations", icon: MailOpen }, { href: "/app/emails", text: "Sent emails", icon: Mail },
+  { href: "/app/email-accounts", text: "Email accounts", icon: AtSign }];
+const MORE: NavLink[] = [{ href: "/app/settings", text: "Settings", icon: Settings, also: ["/app/usage"] }];
+const SETTINGS: [string, string][] = [["/app/settings", "Business"], ["/app/usage", "Plan"]];
 
 export default function CustomerLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter(), path = usePathname();

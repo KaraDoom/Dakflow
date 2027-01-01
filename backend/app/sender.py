@@ -212,6 +212,47 @@ def reminders_today(s, column, value) -> int:
         or_(Send.not_before.is_(None), Send.not_before < next_day_start())))
 
 
+def today_left(s, biz: Business, account: SmtpAccount) -> int:
+    """How many more emails can still be queued on this account and go out today. Reminders are not limited by this."""
+    if biz.daily_limit == 0 or account.paused_until and account.paused_until > now():
+        return 0
+    room = min(limit - sent_today(s, column, value) - reminders_today(s, column, value) for limit, column, value in (
+        (pace.account_limit(biz, account), Send.smtp_account_id, account.id), (pace.business_limit(s, biz), Send.business_id, biz.id)))
+    waiting = s.scalar(select(func.count()).select_from(Send).where(
+        Send.smtp_account_id == account.id, Send.status == "queued", Send.kind != "reminder"))
+    return max(0, room - waiting)
+
+
+def holding(s, biz: Business, account: SmtpAccount) -> dict | None:
+    """Why nothing leaves from this account now, and until when if that is known. None if emails can go out."""
+    if biz.status != "active" or biz.daily_limit == 0 or s.get_one(Control, 1).stop_all:
+        return {"why": "stopped", "until": None}
+    if account.status != "ok":
+        return {"why": "account", "until": None}
+    if account.paused_until and account.paused_until > now():
+        return {"why": "limit" if account.pause_reason == "daily limit" else "server", "until": account.paused_until}
+    for limit, column, value in ((pace.account_limit(biz, account), Send.smtp_account_id, account.id),
+                                 (pace.business_limit(s, biz), Send.business_id, biz.id)):
+        if sent_today(s, column, value) + reminders_today(s, column, value) >= limit:
+            return {"why": "limit", "until": next_day_start()}
+    return None
+
+
+def waiting_for(s, send: Send) -> dict | None:
+    """For the screens: why an email is still queued. Each account is looked up once per request."""
+    if send.status != "queued":
+        return None
+    if s.get_one(Batch, send.batch_id).paused_reason:
+        return {"why": "bounces", "until": None}
+    known = s.info.setdefault("holding", {})
+    if send.smtp_account_id not in known:
+        known[send.smtp_account_id] = holding(s, s.get_one(Business, send.business_id), s.get_one(SmtpAccount, send.smtp_account_id))
+    held = known[send.smtp_account_id]
+    if held and send.kind == "reminder" and (held["why"] == "limit" and held["until"] != s.get_one(SmtpAccount, send.smtp_account_id).paused_until):
+        return None  # reminders pass our own limit
+    return held
+
+
 def claim(account_id: UUID, take: bool = True) -> UUID | float | None:
     """Take the next email for this account. Returns its id, the seconds to wait if it is too soon, or None if
     nothing may be sent now. With take=False it only looks, so nobody signs in to a mail server for nothing."""
@@ -220,6 +261,8 @@ def claim(account_id: UUID, take: bool = True) -> UUID | float | None:
             control = s.scalars(select(Control).with_for_update(read=True)
                                 .execution_options(populate_existing=True)).one()
             business_id = s.scalar(select(SmtpAccount.business_id).where(SmtpAccount.id == account_id))
+            if not business_id:
+                return None  # the customer was deleted
             biz = ledger.lock_business(s, business_id)
             account = s.scalars(select(SmtpAccount).where(SmtpAccount.id == account_id)
                                 .execution_options(populate_existing=True)).one()
@@ -276,6 +319,8 @@ def claim(account_id: UUID, take: bool = True) -> UUID | float | None:
 def apply_outcome(send_id: UUID, outcome: Outcome) -> None:
     with system_session() as s:
         business_id = s.scalar(select(Send.business_id).where(Send.id == send_id))
+        if not business_id:
+            return  # the customer was deleted
         ledger.lock_business(s, business_id)
         send = s.scalars(select(Send).where(Send.id == send_id).with_for_update()).one()
         if send.status not in ("sending", "unknown"):
