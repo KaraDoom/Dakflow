@@ -1,7 +1,15 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Logo } from "@/components/logo";
 import { phoneLink } from "@/lib/company";
 import { currentCompany } from "@/lib/current-company";
+import { ABOUT, siteUrl } from "@/lib/seo";
+
+/* For search engines and link previews. Each page takes its own title and description into these. The pages that clients
+ * open, such as an invoice, are outside this folder, so their previews never advertise Clivoy. */
+export function generateMetadata(): Metadata {
+  return { metadataBase: new URL(siteUrl()), description: ABOUT, alternates: { canonical: "./" }, openGraph: { type: "website", siteName: "Clivoy", url: "./" }, twitter: { card: "summary_large_image" } };
+}
 
 export default async function SiteLayout({ children }: { children: React.ReactNode }) {
   const company = await currentCompany();

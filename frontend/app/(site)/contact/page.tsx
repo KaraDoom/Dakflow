@@ -3,7 +3,7 @@ import Link from "next/link";
 import { phoneLink } from "@/lib/company";
 import { currentCompany } from "@/lib/current-company";
 
-export const metadata: Metadata = { title: "Contact | Clivoy", description: "How to reach Clivoy." };
+export const metadata: Metadata = { title: "Contact | Clivoy", description: "How to reach Clivoy with a question about an account, a payment or a page." };
 
 export default async function Contact() {
   const c = await currentCompany();
