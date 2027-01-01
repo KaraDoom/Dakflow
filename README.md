@@ -108,9 +108,28 @@ Make a backup every day and keep it on another machine. `docker compose down -v`
 
 ### Before the first paying customer
 
-- Read the terms, privacy and refund pages. They are drafts. Ask a lawyer to check them.
+- Fill in `frontend/company.json`. See below.
+- Read the terms, privacy and refund pages. Ask a lawyer to check them, because the law differs by country.
+- The privacy policy says that people can ask you to delete their details. The app has no button for that yet, so it must be done in the database.
 - Send yourself one real invoice through a real email account, and open it in Gmail.
 - Prices are in US dollars. Prices and limits are in `backend/settings/plans.json`. After a change, run the update command again.
+
+### Your company details
+
+Your company name, email, phone and address are in one file: `frontend/company.json`. The contact page, the policies and the footer read them from there.
+
+| Line | What to write |
+|---|---|
+| `legal_name` | The registered name of the business, or your own name if it is not registered |
+| `email`, `phone` | How customers reach you. Write the phone number with its country code |
+| `address` | The postal address. Use `\n` for a new line |
+| `law`, `courts` | The country or state whose law applies, and the city of the courts |
+| `refund_days` | How many days after a payment a customer can ask for a refund |
+| `deletion_days` | How many days you take to delete details after someone asks |
+| `policies_updated` | The day you last changed a policy, as year-month-day |
+
+An empty line is left out of the pages. These details are public, so never put a password or a private number here.
+After a change, run the update command again, or push to GitHub if the site is on Vercel.
 
 ## Good to know
 

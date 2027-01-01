@@ -87,8 +87,8 @@ def warnings():
     for email, name, left in usage_warnings():
         system_email.delay(email, "Your Clivoy emails are running low",
                            f"Hello {name},\n\nYou have {left} emails left this month. When they run out, new emails "
-                           f"will stop until your next plan month.\n\nTo add extra emails, contact us at "
-                           f"{settings().support_email or settings().admin_notify_email}.\n")
+                           f"will stop until your next plan month.\n\nTo add extra emails, contact us: "
+                           f"{settings().public_url}/contact\n")
 
 
 # Safe to retry: these are our own notices, not customers' emails, and are never counted.

@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
-import { fromApi } from "@/lib/server";
+import Link from "@/components/link";
+import { company as c, phoneLink } from "@/lib/company";
 
 export const metadata: Metadata = { title: "Contact | Clivoy", description: "How to reach Clivoy." };
 
-export default async function Contact() {
-  const s = await fromApi("/public/site");
+export default function Contact() {
   return <main className="container pub stack"><h1>Contact</h1>
-    <p>Questions about an account, a payment or a page? Write or call.</p>
-    <dl className="facts">{s.support_email && <div><dt>Email</dt><dd><a href={`mailto:${s.support_email}`}>{s.support_email}</a></dd></div>}
-      {s.support_phone && <div><dt>Phone</dt><dd><a href={`tel:${s.support_phone.replace(/\s/g, "")}`}>{s.support_phone}</a></dd></div>}
-      {s.legal_name && <div><dt>Business</dt><dd>{s.legal_name}</dd><dd className="sheet__addr">{s.legal_address}</dd></div>}</dl>
-    <p>For questions about an invoice, appointment or invitation you received, contact the business that sent it.</p></main>;
+    {(c.email || c.phone) && <p>Questions about an account, a payment or a page? {c.email && c.phone ? "Write or call." : c.email ? "Write to us." : "Call us."}</p>}
+    {(c.email || c.phone || c.legal_name || c.address) && <dl className="facts">{c.email && <div><dt>Email</dt><dd><a href={`mailto:${c.email}`}>{c.email}</a></dd></div>}
+      {c.phone && <div><dt>Phone</dt><dd><a href={phoneLink}>{c.phone}</a></dd></div>}
+      {c.legal_name && <div><dt>Business</dt><dd>{c.legal_name}</dd></div>}
+      {c.address && <div><dt>Address</dt><dd className="sheet__addr">{c.address}</dd></div>}</dl>}
+    <p>To open an account, <Link href="/apply">send an application</Link>. To tell us about a harmful page, <Link href="/report">report it</Link>.</p>
+    <p>For questions about a proposal, invoice, appointment or invitation you received, contact the business that sent it.</p></main>;
 }

@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "@/components/link";
 import { Button, ErrorNote, Field, Head } from "@/components/ui";
 import { api, useAction, useApi } from "@/lib/api";
 import { count, price } from "@/lib/format";
@@ -28,6 +29,7 @@ export default function Apply() {
       <Field label="Who provides your email?" optional help="For example Gmail, Zoho or your web host. Microsoft 365 may not work, because Microsoft is ending password sign-in for sending."><input {...on("email_provider")} /></Field>
       <Field label="Plan you want" optional><select {...on("plan_code")}><option value="">Not sure yet</option>{site?.plans.plans.map((p: any) => <option key={p.code} value={p.code}>{p.name}, {count(p.monthly_emails)} emails, {price(p.monthly_price)} a month</option>)}</select></Field>
       <div className="trap" aria-hidden="true"><label>Company<input {...on("company")} tabIndex={-1} autoComplete="off" /></label></div>
+      <p className="small">By sending this, you agree to our <Link href="/terms">terms of use</Link>. Our <Link href="/privacy">privacy policy</Link> says how we use your details.</p>
       <ErrorNote error={error} /><div><Button main type="submit" busy={busy}>Send application</Button></div>
     </form></main>;
 }

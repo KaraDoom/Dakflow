@@ -307,7 +307,7 @@ const GET: [RegExp, (m: string[], q: URLSearchParams) => any][] = [
   [/^\/invitations$/, () => list(invitations.map(eventRow))],
   [/^\/invitations\/([^/]+)$/, ([, id]) => { const e = find(invitations, id); return { ...eventRow(e), ...pick(e, "message", "has_image", "emails", "problems"), url: link(`/v/${e.id}`) }; }],
   [/^\/invitations\/([^/]+)\/guests$/, ([, id], q) => { const e = find(invitations, id); return { title: e.title, totals: totals(e), ...list(e.guests.filter((g: Row) => !q.get("answer") || g.answer === q.get("answer"))) }; }],
-  [/^\/public\/site$/, () => ({ legal_name: "", legal_address: "", support_email: "support@example.com", support_phone: "", plans: PLANS })],
+  [/^\/public\/site$/, () => ({ plans: PLANS })],
   [/^\/public\/invoices\/(.+)$/, ([, id]) => { const i = find(invoices, id); return { ...pick(i, "number", "issue_date", "due_date", "notes", "total", "items", "currency", "tax"), client: { name: i.client_name, email: i.client_email, address: i.client_address }, business: { ...company(), upi_id: "", payment_link: biz.payment_link, logo: biz.has_logo ? localStorage.getItem(pictureKey("logo")) ?? "" : "" }, paid: i.payment_status === "paid", upi_url: "", upi_qr: "" }; }],
   [/^\/public\/appointments\/([^/]+)$/, ([, id]) => { const a = find(appointments, id); return { business: company(), timezone: calendar.timezone, ...pick(a, "service", "starts_at", "ends_at", "status", "requested_start"), past: past(a) }; }],
   [/^\/public\/appointments\/([^/]+)\/times$/, ([, id], q) => ({ days: free(find(appointments, id).minutes, q.get("first") ?? today, 7) })],
