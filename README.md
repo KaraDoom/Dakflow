@@ -1,6 +1,6 @@
-# DakFlow
+# Clivoy
 
-DakFlow lets small businesses in India send invoices, appointments and invitations from their own email accounts.
+Clivoy lets small businesses send proposals, invoices, appointments and invitations from their own email accounts.
 There are three ways to run it. Go in this order.
 
 | | What you see | Needs login | Sends email |
@@ -42,7 +42,7 @@ Try this:
 1. Open the test inbox, use the link to set the admin password, and sign in. You need an authenticator app on your phone for the second step.
 2. Create a customer. Use any address, such as `owner@example.com`. The password link is in the test inbox.
 3. Sign in as the customer in another browser. Under **Accounts**, connect an account, press **Use the test mail server**, and save.
-4. Send an invoice, open your booking link, and make an invitation. Look at each email in the test inbox.
+4. Send a proposal and accept it as the client, send an invoice, open your booking link, and make an invitation. Look at each email in the test inbox.
 
 Stop it with Ctrl+C. To erase the test data: `docker compose -f compose.try.yml down -v`.
 
@@ -53,14 +53,14 @@ You need:
 - A VPS with Ubuntu, 2 GB of memory or more, and [Docker](https://docs.docker.com/engine/install/ubuntu/).
 - **A host that allows outgoing email on ports 465 and 587.** Some hosts block them. Ask before you pay.
 - A domain that points to the server (an A record).
-- An email account for DakFlow's own messages, such as password links.
+- An email account for Clivoy's own messages, such as password links.
 - **A check inbox:** a new Gmail address that you use for nothing else. See below.
 - For public booking: two free [Cloudflare Turnstile](https://dash.cloudflare.com) keys.
 
 Steps:
 
 ```
-git clone https://github.com/KaraDoom/Dakflow.git dakflow && cd dakflow
+git clone https://github.com/KaraDoom/Dakflow.git clivoy && cd clivoy
 cp .env.example .env
 nano .env                          # fill it in; each line is explained there
 docker compose up -d --build
@@ -71,7 +71,7 @@ Open the link in the email within 48 hours, set your password, and turn on two-s
 
 **Copy `ENCRYPTION_KEYS` from `.env` to a safe place outside the server.** Without it, nobody can read your customers' saved email passwords again.
 
-**If the server already runs Nginx or another website:** leave `COMPOSE_PROFILES` empty in `.env`. DakFlow then listens only on
+**If the server already runs Nginx or another website:** leave `COMPOSE_PROFILES` empty in `.env`. Clivoy then listens only on
 `127.0.0.1:3000`. Point your web server there. It must replace this header, or visitors can avoid the rate limits:
 
 ```
@@ -85,7 +85,7 @@ location / {
 
 ### The check inbox
 
-DakFlow sends one email from each connected address to this inbox, and reads there whether SPF, DKIM and DMARC passed.
+Clivoy sends one email from each connected address to this inbox, and reads there whether SPF, DKIM and DMARC passed.
 **Without it, every customer stays at 10 emails a day.** The admin home page warns you while it is missing.
 
 1. Create a new Gmail address. Turn on two-step verification, then create an [app password](https://myaccount.google.com/apppasswords).
@@ -99,8 +99,8 @@ The test copy on your computer skips these checks, because its test mail server 
 | Job | Command |
 |---|---|
 | Update | `git pull && docker compose up -d --build` (make a backup first) |
-| Back up | `docker compose exec -T db pg_dump -U dakflow_owner -Fc dakflow > dakflow-$(date +%F).dump` |
-| Restore on a new server | `docker compose up -d --wait db`, then `docker compose exec -T db pg_restore -U dakflow_owner -d dakflow --clean --if-exists < FILE`, then `docker compose up -d` |
+| Back up | `docker compose exec -T db pg_dump -U clivoy_owner -Fc clivoy > clivoy-$(date +%F).dump` |
+| Restore on a new server | `docker compose up -d --wait db`, then `docker compose exec -T db pg_restore -U clivoy_owner -d clivoy --clean --if-exists < FILE`, then `docker compose up -d` |
 | See errors | `docker compose logs --tail 200 api worker` |
 | Lost your authenticator phone | `docker compose exec api python -m app.cli reset-two-step` |
 
@@ -110,10 +110,16 @@ Make a backup every day and keep it on another machine. `docker compose down -v`
 
 - Read the terms, privacy and refund pages. They are drafts. Ask a lawyer to check them.
 - Send yourself one real invoice through a real email account, and open it in Gmail.
-- Prices and limits are in `backend/settings/plans.json`. After a change, run the update command again.
+- Prices are in US dollars. Prices and limits are in `backend/settings/plans.json`. After a change, run the update command again.
 
 ## Good to know
 
+- **Proposals** can be written in Clivoy or uploaded as a PDF (up to 3 MB and 30 pages). A file with a password, scripts or attached files is refused.
+- A proposal is open until the end of its expiry day, in the time zone of the booking calendar, or India time without one.
+- What was sent never changes. A change makes a new version, and the old link closes when the new version is sent.
+- Accepting makes one draft invoice. It is never sent by itself. For an uploaded PDF, the business must tick that it checked the tax first.
+- Typing a name and ticking a box is a simple acceptance, not a certified electronic signature.
+- The update that adds proposals changes the database (`0005`). Going back needs a backup, so make one before you update.
 - **Tax is off until someone enters a rate.** An invoice without a tax rate looks and is numbered as before.
 - **Plain tax** is what every business starts with: any name, such as VAT or Sales tax, and any rate.
 - **Indian GST** is used only when it is chosen: as the usual tax in Settings, on one invoice, or by CGST, SGST or IGST columns in a CSV.
@@ -123,7 +129,7 @@ Make a backup every day and keep it on another machine. `docker compose down -v`
 - Not included: government e-invoicing (IRN), credit notes, bills of supply, exports, and currencies without exactly two decimals, such as the yen.
 - Each business has one currency, set in Settings. The UPI button and code appear on rupee invoices only.
 - Customers connect with a server name and password (SMTP) on port 465, 587 or 2525. Gmail needs an app password. Microsoft 365 is not promised.
-- "Accepted by server" does not mean delivered. If a result is unclear, DakFlow asks the customer and does not send again.
+- "Accepted by server" does not mean delivered. If a result is unclear, Clivoy asks the customer and does not send again.
 - An address sends one email every 5 to 20 seconds, so 50 emails take about 10 minutes. Appointment reminders go first, then other appointment emails.
 - An address can send 10 emails a day until its SPF, DKIM and DMARC checks pass. **Email accounts** shows the customer what to add.
 - After that it starts at 50 a day and grows to 500 while few emails bounce. It grows only if the bounce inbox is connected. Free addresses, such as gmail.com, stop at 100.
@@ -134,13 +140,15 @@ Make a backup every day and keep it on another machine. `docker compose down -v`
 
 ## For developers
 
+The home page is `frontend/app/(site)/page.tsx`. Its scrolling film is `frontend/components/film.tsx`, with no extra library. It stands still for people who turn motion off.
+
 Python 3.12 or later, FastAPI, SQLAlchemy, Celery and PostgreSQL 18 are in `backend/`. Next.js is in `frontend/`.
 Every business table has PostgreSQL row rules, and the app signs in with a role that cannot bypass them.
 
-Tests need PostgreSQL and Redis on localhost. They erase only databases whose name starts with `dakflow_test`:
+Tests need PostgreSQL and Redis on localhost. They erase only databases whose name starts with `clivoy_test`:
 
 ```
-docker run -d --name df-pg -p 5432:5432 -e POSTGRES_USER=dakflow_owner -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=dakflow_test \
+docker run -d --name df-pg -p 5432:5432 -e POSTGRES_USER=clivoy_owner -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=clivoy_test \
   -e APP_DB_PASSWORD=dev -v ./docker/create-app-role.sh:/docker-entrypoint-initdb.d/role.sh postgres:18-alpine
 docker run -d --name df-redis -p 6379:6379 redis:8-alpine
 cd backend && python -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt && pytest -n 4
@@ -149,7 +157,7 @@ cd backend && python -m venv .venv && . .venv/bin/activate && pip install -r req
 Browser tests need Playwright and a fresh test copy (part 2, with the admin's password link still unused):
 
 ```
-SMTP_HOST=mailpit node e2e/phase1.mjs && SMTP_HOST=mailpit node e2e/phase2.mjs && node e2e/tax.mjs
+SMTP_HOST=mailpit node e2e/phase1.mjs && SMTP_HOST=mailpit node e2e/phase2.mjs && node e2e/proposals.mjs && node e2e/tax.mjs
 ```
 
 `e2e/sample.mjs` checks the sample: `cd frontend && VERCEL=1 npm run build && VERCEL=1 npx next start -p 3100`, then `node e2e/sample.mjs`.

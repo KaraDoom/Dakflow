@@ -12,6 +12,6 @@ COPY alembic.ini ./
 COPY migrations migrations
 COPY settings settings
 COPY app app
-RUN useradd --system --no-create-home dakflow
-USER dakflow
+RUN useradd --system --no-create-home clivoy
+USER clivoy
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--no-access-log"]

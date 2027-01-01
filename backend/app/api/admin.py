@@ -120,7 +120,7 @@ def _record_payment(s, business_id: UUID, d: PaymentIn) -> Payment:
         ledger.add_plan(s, pay, chosen, d.start == "now")
     elif d.kind == "extra":
         ledger.add_extra(s, pay, plans()["extra"]["emails"] * d.packs)
-    activity.record(s, "admin", "Payment recorded", f"{d.kind} Rs {d.amount} {d.method}", business_id)
+    activity.record(s, "admin", "Payment recorded", f"{d.kind} {plans()["currency"]} {d.amount} {d.method}", business_id)
     return pay
 
 
@@ -336,7 +336,8 @@ def take_down(kind: str, id: UUID, data: TakeDown, s: AdminDb):
     target = find(s, PAGE_KINDS[kind], id)
     ledger.lock_business(s, target.business_id)
     target.taken_down_at = now() if data.down else None
-    column = {"invoice": Send.invoice_id, "appointment": Send.appointment_id, "invitation": Send.invitation_id}.get(kind)
+    column = {"invoice": Send.invoice_id, "appointment": Send.appointment_id, "invitation": Send.invitation_id,
+              "proposal": Send.proposal_version_id}.get(kind)
     if data.down and column is not None:
         for x in s.scalars(select(Send).where(column == id, Send.status == "queued").with_for_update()):
             sender.finish(s, x, "cancelled", response="The page was taken down")

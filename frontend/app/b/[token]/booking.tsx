@@ -7,21 +7,22 @@ import { Button, ErrorNote, Field, Note } from "@/components/ui";
 import { api, useAction, useKey } from "@/lib/api";
 import { length, when } from "@/lib/format";
 
-export function Booking({ token, d }: { token: string; d: any }) {
+export function Booking({ token, d, proposal = "" }: { token: string; d: any; proposal?: string }) {
   const { busy, error, run, clear } = useAction(), [key, renew] = useKey();
   const [service, setService] = useState(d.services.length === 1 ? d.services[0].id : ""), [start, setStart] = useState("");
-  const [f, setF] = useState({ client_name: "", client_email: "", client_phone: "", company: "" });
+  const [f, setF] = useState({ client_name: d.proposal?.client_name ?? "", client_email: "", client_phone: "", company: "" });
   const [answer, setAnswer] = useState(""), [round, setRound] = useState(0), [broken, setBroken] = useState(false), [done, setDone] = useState<any>(null);
   const on = (k: keyof typeof f) => ({ name: k, value: f[k], onChange: (e: any) => setF({ ...f, [k]: e.target.value }) });
   const wrong = (k: string) => error?.field === k ? error.message : undefined;
   const about = <div className="stack"><h1 className="big">Book with {d.business.name}</h1>
-    <p className="sheet__addr">{[d.business.address, d.business.phone, d.business.email].filter(Boolean).join("\n")}</p></div>;
+    <p className="sheet__addr">{[d.business.address, d.business.phone, d.business.email].filter(Boolean).join("\n")}</p>
+    {d.proposal && <p>About the proposal “{d.proposal.title}”. Booking a time does not accept it.</p>}</div>;
   if (done) return <div className="stack"><h1 className="big">You are booked</h1><p className="lead">{when(start, d.timezone)} with {d.business.name}</p>
     {done.emailed ? <p>A confirmation with a calendar invite is on its way to {f.client_email}.</p> : <Note kind="warn"><span>We could not email you a confirmation. Save the link to your appointment page.</span></Note>}
     <div><Link className="btn btn--main" href={`/a/${done.token}`}>Open my appointment</Link></div></div>;
   if (!d.open || !d.services.length) return <div className="stack">{about}<Note kind="warn"><span>Online booking is closed now. Contact {d.business.name} to make an appointment.</span></Note></div>;
   const book = (e: React.FormEvent) => { e.preventDefault(); run(async () => {
-    try { setDone(await api("POST", `/public/booking/${token}`, { ...f, key, service_id: service, start, captcha: answer })); renew(); }
+    try { setDone(await api("POST", `/public/booking/${token}`, { ...f, proposal: d.proposal ? proposal : "", key, service_id: service, start, captcha: answer })); renew(); }
     catch (x) { setRound(round + 1); throw x; }
   }); };
   return <div className="pair">{about}

@@ -12,7 +12,7 @@ export default function Home() {
     <Head title="Home"><Link className="btn btn--main" href="/app/invoices/new">Create invoice</Link></Head>
     <Load from={from}>{(d) => {
       const steps = [
-        [d.details_ready, "Add your address and a UPI ID or payment link", "/app/settings", "Open settings"],
+        [d.details_ready, "Add your address and how clients can pay you", "/app/settings", "Open settings"],
         [d.smtp_ready, "Connect your email account and test it", d.smtp_count ? "/app/email-accounts" : "/app/email-accounts/new", d.smtp_count ? "Test account" : "Connect email"],
         [!!Object.keys(d.counts).length, "Create your first invoice", "/app/invoices/new", "Create invoice"],
       ] as const;
@@ -29,7 +29,7 @@ export default function Home() {
       return <>
         {alerts.length > 0 && <section className="alert" aria-labelledby="todo"><h2 id="todo">Needs your attention</h2>
           <ul className="steps">{alerts.map((x) => <li key={x.key}><span>{x.text}{x.sub && <span className="sub wrap">{x.sub}</span>}</span>{x.action}</li>)}</ul></section>}
-        {steps.some(([done]) => !done) && <section className="stack stack--tight"><h2>Set up DakFlow</h2>
+        {steps.some(([done]) => !done) && <section className="stack stack--tight"><h2>Set up Clivoy</h2>
           <ol className="steps">{steps.map(([done, text, href, action]) => <li key={text}><span className={done ? "muted" : ""}>{text}</span>{done ? <span className="status status--good">Done</span> : <Link className="btn" href={href}>{action}</Link>}</li>)}</ol>
         </section>}
         <dl className="facts facts--big">

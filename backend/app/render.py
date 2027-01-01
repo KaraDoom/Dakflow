@@ -154,3 +154,26 @@ def invoice_url(inv: Invoice) -> str:
 
 def pdf_name(number: str) -> str:
     return "invoice-" + "".join(c if c.isalnum() and c.isascii() or c in "-_" else "-" for c in number) + ".pdf"
+
+
+# --- Proposals -----------------------------------------------------------------------------
+
+def proposal_snapshot(biz: Business, v, inv: Invoice | None, zone: str, day: date) -> dict:
+    """Everything a proposal shows. `inv` is an invoice that is never saved: it only carries the items and
+    tax, so that a proposal and its invoice are calculated by the same code. An uploaded PDF has none."""
+    full = snapshot(biz, inv or Invoice(number="", issue_date=day, notes="", total=v.total, currency=v.currency,
+                                        tax_kind="", client_name=v.client_name, client_email=v.client_email, client_address="", items=[]))
+    text = {k: v.content.get(k, "") for k in ("template", "intro", "terms")}
+    return {k: full[k] for k in ("items", "total", "currency", "tax") if k in full} | text | {
+        "title": v.title, "version": v.number, "date": day.isoformat(), "expires_on": v.expires_on.isoformat(), "timezone": zone,
+        "business": {k: full["business"][k] for k in ("name", "address", "email", "phone", "logo")},
+        "client": {"name": v.client_name, "address": v.content.get("client_address", "")}}
+
+
+def proposal_pdf(snap: dict) -> bytes:
+    return HTML(string=templates.get_template("proposal_pdf.html").render(inv=snap), url_fetcher=_DataOnly()).write_pdf()
+
+
+def proposal_pdf_name(title: str) -> str:
+    words = "-".join("".join(c if c.isalnum() and c.isascii() else " " for c in title).split())
+    return f"proposal-{words[:60].strip('-')}.pdf" if words else "proposal.pdf"

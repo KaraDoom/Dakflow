@@ -1,13 +1,13 @@
 {
-  "currency": "INR",
+  "currency": "USD",
   "plans": [
-    {"code": "starter", "name": "Starter", "monthly_price": "249.00", "monthly_emails": 1000},
-    {"code": "growth", "name": "Growth", "monthly_price": "599.00", "monthly_emails": 3000},
-    {"code": "business", "name": "Business", "monthly_price": "1199.00", "monthly_emails": 8000}
+    {"code": "starter", "name": "Starter", "monthly_price": "5.00", "monthly_emails": 1000},
+    {"code": "growth", "name": "Growth", "monthly_price": "12.00", "monthly_emails": 3000},
+    {"code": "business", "name": "Business", "monthly_price": "24.00", "monthly_emails": 8000}
   ],
   "yearly_months_charged": 10,
-  "extra": {"price": "149.00", "emails": 500},
-  "smtp_setup_price": "2999.00",
+  "extra": {"price": "3.00", "emails": 500},
+  "smtp_setup_price": "39.00",
   "gst_rates": ["0", "0.25", "1.5", "3", "5", "12", "18", "40"],
   "limits": {
     "send_gap_min_seconds": 5,
@@ -25,6 +25,8 @@
     "booking_notice_minutes": 120,
     "booking_days_ahead": 60,
     "booking_open_per_email": 3,
-    "invitation_max_emails": 500
+    "invitation_max_emails": 500,
+    "proposal_pdf_mb": 3,
+    "proposal_pdf_pages": 30
   }
 }

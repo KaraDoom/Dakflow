@@ -32,10 +32,13 @@ export default function Invoice() {
         <div className="stack">
           <h2>Email</h2>
           <p><Status of={d.status} /></p>
-          {d.blocked ? <Note kind="warn"><span>{d.blocked === "opt_out" ? "This client opted out of your emails" : "This email address bounced before"}, so DakFlow cannot email them. Download the PDF and share it another way.</span></Note>
+          {d.blocked ? <Note kind="warn"><span>{d.blocked === "opt_out" ? "This client opted out of your emails" : "This email address bounced before"}, so Clivoy cannot email them. Download the PDF and share it another way.</span></Note>
+            : d.check_tax ? <><Note kind="warn"><span>This invoice comes from an uploaded proposal, so Clivoy does not know its tax. Add the tax with Edit if you charge it.</span></Note>
+              <label className="check"><input type="checkbox" disabled={act.busy} checked={false} onChange={() => act.run(async () => { await api("POST", `/invoices/${id}/tax-checked`); await from.reload(); })} /><span>I have checked the tax.</span></label></>
             : !d.taken_down && !open && (d.status === "sent" && !again ? <Button onClick={() => setAgain(true)}>Send again</Button>
               : <SendPanel ids={[id]} resend={d.status === "sent"} onCancel={again ? () => setAgain(false) : undefined} onSent={() => { setAgain(false); from.reload(); }} />)}
           {d.sends.length > 0 && <ul className="steps">{d.sends.map((x: any) => <li key={x.id}><EmailResult send={x} onChange={from.reload} /></li>)}</ul>}
+          {d.proposal && <><h2>Proposal</h2><p><Link href={`/app/proposals/${d.proposal.id}`}>{d.proposal.title}</Link></p></>}
           {d.status !== "draft" && <><h2>Payment</h2>
             <p><Status of={d.payment_status} /> {d.paid_on && <span className="muted">on {date(d.paid_on)}</span>}</p>
             <div><Button busy={act.busy} onClick={() => paid(d.payment_status !== "paid")}>{d.payment_status === "paid" ? "Mark as unpaid" : "Mark as paid"}</Button></div></>}

@@ -48,9 +48,9 @@ def parse(raw: bytes) -> Bounce | None:
                     status = str(block.get("Status", "")).split()[0] if block.get("Status") else ""
                     detail = " ".join(str(block.get("Diagnostic-Code", "")).split())
         elif kind == "message/rfc822" and part.is_multipart():
-            original += str(part.get_payload(0).get("X-DakFlow-ID", ""))
+            original += str(part.get_payload(0).get("X-Clivoy-ID", ""))
         elif kind == "text/rfc822-headers":
-            found = re.search(r"^X-DakFlow-ID:\s*(\S+)", part.get_payload(decode=True).decode("utf-8", "replace"), re.M | re.I)
+            found = re.search(r"^X-Clivoy-ID:\s*(\S+)", part.get_payload(decode=True).decode("utf-8", "replace"), re.M | re.I)
             original += found[1] if found else ""
     if not failed:
         return None

@@ -44,6 +44,8 @@ const WORDS: Record<string, [string, string]> = {
   warn: ["Warning", "warn"], new: ["New", "warn"], contacted: ["Contacted", ""], approved: ["Approved", "good"], rejected: ["Rejected", ""],
   cancelled: ["Cancelled", ""], booked: ["Booked", "good"], confirmed: ["Confirmed by client", "good"], request: ["New time asked", "warn"],
   yes: ["Yes", "good"], no: ["No", ""], maybe: ["Maybe", "warn"],
+  // Proposals. "accepted" above is about an email, so an accepted proposal has its own word.
+  agreed: ["Accepted", "good"], declined: ["Declined", "bad"], expired: ["Expired", "warn"], replaced: ["Replaced", ""],
   open: ["Open", "warn"], closed: ["Closed", ""],
 };
 export function Status({ of, word }: { of: string; word?: string }) {
@@ -63,7 +65,7 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 }
 
 export function Head({ title, sub, back, children }: { title: string; sub?: ReactNode; back?: [string, string]; children?: ReactNode }) {
-  useEffect(() => { document.title = `${title} | DakFlow`; }, [title]);
+  useEffect(() => { document.title = `${title} | Clivoy`; }, [title]);
   return <div className="stack stack--tight">
     {back && <p className="small"><Link href={back[0]}>{back[1]}</Link></p>}
     <div className="head"><div className="stack stack--tight"><h1>{title}</h1>{sub && <p>{sub}</p>}</div>{children && <div className="row">{children}</div>}</div>

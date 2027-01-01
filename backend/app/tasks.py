@@ -4,7 +4,7 @@ from celery import Celery
 
 from .config import settings
 
-celery = Celery("dakflow", broker=settings().redis_url)
+celery = Celery("clivoy", broker=settings().redis_url)
 celery.conf.update(
     task_ignore_result=True, timezone="Asia/Kolkata", broker_connection_retry_on_startup=True,
     worker_prefetch_multiplier=1, task_time_limit=600,
@@ -37,9 +37,10 @@ def send_account(account_id: str):
 
 @celery.task
 def stuck():
-    from .sender import drop_late_reminders, mark_stuck
+    from .sender import drop_expired_proposals, drop_late_reminders, mark_stuck
     mark_stuck()
     drop_late_reminders()
+    drop_expired_proposals()
 
 
 @celery.task
@@ -84,7 +85,7 @@ def daily_limits():
 def warnings():
     from .sender import usage_warnings
     for email, name, left in usage_warnings():
-        system_email.delay(email, "Your DakFlow emails are running low",
+        system_email.delay(email, "Your Clivoy emails are running low",
                            f"Hello {name},\n\nYou have {left} emails left this month. When they run out, new emails "
                            f"will stop until your next plan month.\n\nTo add extra emails, contact us at "
                            f"{settings().support_email or settings().admin_notify_email}.\n")

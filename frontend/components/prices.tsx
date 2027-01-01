@@ -19,7 +19,7 @@ export function Prices({ plans: p }: { plans: any }) {
       <p>{yearly ? `Yearly gives you 12 months for the price of ${p.yearly_months_charged}. Your emails still arrive month by month.` : "Unused plan emails expire at the end of each month."}</p>
       <p>Need more? {count(p.extra.emails)} extra emails cost {price(p.extra.price)}, and stay valid while your plan is active. We can also set up your email account for {price(p.smtp_setup_price)}, once.</p>
       <p>One email means one message accepted by your email provider.</p>
-      <p>Invoices with or without tax, including GST. Government e-invoicing (IRN) is not included yet.</p>
+      <p>Prices are in US dollars. Your own invoices can use your currency, with or without tax, such as VAT, sales tax or Indian GST. Government e-invoicing in India (IRN) is not included yet.</p>
       <div><Link className="btn btn--big" href="/apply">Apply for an account</Link></div></div>
   </>;
 }

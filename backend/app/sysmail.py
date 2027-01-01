@@ -1,4 +1,4 @@
-"""DakFlow's own messages: password links, new applications, usage warnings."""
+"""Clivoy's own messages: password links, new applications, usage warnings."""
 import smtplib
 import ssl
 from email.message import EmailMessage

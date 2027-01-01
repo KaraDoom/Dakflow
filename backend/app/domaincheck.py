@@ -1,6 +1,6 @@
 """Checks that emails from an address can be trusted by other mail servers.
 
-A check email goes from the customer's account to DakFlow's own check inbox. The server of that inbox
+A check email goes from the customer's account to Clivoy's own check inbox. The server of that inbox
 writes its SPF, DKIM and DMARC results into the Authentication-Results header, and those are the
 results we keep. DNS is read only to say what to add when a result is not a pass.
 """
@@ -223,9 +223,9 @@ def send_check(server: smtplib.SMTP, account: SmtpAccount, token: str) -> bool:
     inbox = settings().check_inbox_email
     m = EmailMessage()
     m["From"] = formataddr((account.from_name, account.from_email))
-    m["To"], m["Subject"] = inbox, f"DakFlow domain check {token}"
+    m["To"], m["Subject"] = inbox, f"Clivoy domain check {token}"
     m["Message-ID"] = make_msgid(domain=account.from_email.split("@")[1])
-    m.set_content("This email lets DakFlow check your domain set-up. You can ignore it.")
+    m.set_content("This email lets Clivoy check your domain set-up. You can ignore it.")
     outcome = sender.transmit(server, account.from_email, inbox, m.as_bytes(policy=policy.SMTP))
     return outcome.kind in ("accepted", "unknown")
 

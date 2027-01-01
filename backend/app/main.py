@@ -7,16 +7,16 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from .api import admin, appointments, auth, business, invitations, public
+from .api import admin, appointments, auth, business, invitations, proposals, public
 from .config import settings
 from .db import system_session
 from .errors import Problem
 from .invoicing import explain
 
 logging.basicConfig(level=logging.INFO)
-app = FastAPI(title="DakFlow", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="Clivoy", docs_url=None, redoc_url=None, openapi_url=None)
 ENCODERS_BY_TYPE[Decimal] = str  # money leaves as text, never as a float
-MAX_BODY = 3 * 1024 * 1024
+MAX_BODY = 3 * 1024 * 1024 + 64 * 1024  # a 3 MB file and the form around it
 
 
 @app.middleware("http")
@@ -24,7 +24,7 @@ async def guard(request: Request, call_next):
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         # Browsers cannot add this header from another site, so forged requests stop here.
         # Mail apps cannot add it either, so one-click opt-out is the exception.
-        if "x-dakflow" not in request.headers and not request.url.path.startswith("/api/public/opt-out/"):
+        if "x-clivoy" not in request.headers and not request.url.path.startswith("/api/public/opt-out/"):
             return JSONResponse({"message": "This request is not allowed."}, 403)
         length = request.headers.get("content-length")
         if (length is None and "transfer-encoding" in request.headers) or int(length or 0) > MAX_BODY:
@@ -55,7 +55,7 @@ def health():
     return {"ok": True}
 
 
-for module in (auth, public, business, appointments, invitations, admin):
+for module in (auth, public, business, appointments, invitations, proposals, admin):
     app.include_router(module.router, prefix="/api")
 
 settings()  # fail at start-up, not at the first request, if a setting is wrong

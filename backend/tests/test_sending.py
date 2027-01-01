@@ -264,7 +264,7 @@ def report(send_id, status="5.1.1", action="failed"):
             f"--b\r\nContent-Type: message/delivery-status\r\n\r\nReporting-MTA: dns; mx.example\r\n\r\n"
             f"Final-Recipient: rfc822; x@example.org\r\nAction: {action}\r\nStatus: {status}\r\n"
             f"Diagnostic-Code: smtp; 550 {status} No such user\r\n\r\n"
-            f"--b\r\nContent-Type: message/rfc822\r\n\r\nX-DakFlow-ID: {send_id}\r\nSubject: Invoice\r\n\r\nHi\r\n--b--\r\n").encode()
+            f"--b\r\nContent-Type: message/rfc822\r\n\r\nX-Clivoy-ID: {send_id}\r\nSubject: Invoice\r\n\r\nHi\r\n--b--\r\n").encode()
 
 
 def test_bounce_messages_are_understood():

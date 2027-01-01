@@ -7,7 +7,7 @@ import { api, useAction } from "@/lib/api";
 
 export default function Login() {
   const router = useRouter(), { busy, error, run } = useAction(), [email, setEmail] = useState(""), [password, setPassword] = useState("");
-  useEffect(() => { document.title = "Sign in | DakFlow"; }, []);
+  useEffect(() => { document.title = "Sign in | Clivoy"; }, []);
   return <main className="narrow"><h1>Sign in</h1>
     <form className="stack" noValidate onSubmit={(e) => { e.preventDefault(); run(async () => { await api("POST", "/auth/login", { email, password }); router.replace("/app"); }); }}>
       <Field label="Email"><input type="email" name="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>

@@ -1,0 +1,61 @@
+{% set t = inv.tax if inv.tax is defined else none %}
+{% set look = inv.template %}
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>{{ inv.title }}</title>
+<style>
+@page { size: A4; margin: 20mm 18mm; @bottom-left { content: string(name); font: 8pt "Noto Sans", sans-serif; color: #6b625d; } @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 8pt "Noto Sans", sans-serif; color: #6b625d; } }
+body { font: 10pt/1.55 "Noto Sans", "Noto Sans Devanagari", sans-serif; color: #26201c; margin: 0; }
+p { margin: 0; }
+.logo { max-width: 46mm; max-height: 20mm; margin-bottom: 2mm; }
+.biz { string-set: name content(); font-weight: 600; }
+.addr { white-space: pre-line; color: #4a423d; overflow-wrap: anywhere; }
+h1 { font-size: 24pt; line-height: 1.15; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+h2 { font-size: 12pt; font-weight: 600; margin: 9mm 0 2mm; break-after: avoid; }
+.facts { display: flex; gap: 12mm; margin: 7mm 0 9mm; }
+.facts div { max-width: 66mm; }
+.k { color: #6b625d; font-size: 8.5pt; }
+.v { font-weight: 600; overflow-wrap: anywhere; }
+.text { white-space: pre-line; overflow-wrap: anywhere; }
+.text + table, .text + .list { margin-top: 8mm; }
+.list { margin-top: 8mm; }
+{% include "items_pdf.css" %}
+.simple .top { display: flex; justify-content: space-between; gap: 12mm; margin-bottom: 14mm; }
+.simple .from { text-align: right; max-width: 80mm; }
+.letter { font-family: "Noto Serif", "Noto Serif Devanagari", serif; }
+.letter .top { margin-bottom: 12mm; }
+.letter h1 { font-size: 20pt; }
+.letter .facts { border-bottom: .5pt solid #26201c; padding-bottom: 6mm; }
+.letter .text { font-size: 10.5pt; line-height: 1.65; }
+.bold .top { background: #26201c; color: #fffdfb; margin: -20mm -18mm 0; padding: 16mm 18mm 12mm; }
+.bold .logo { background: #fffdfb; padding: 2mm; border-radius: 1.5mm; }
+.bold h1 { font-size: 32pt; line-height: 1.08; margin-top: 9mm; }
+.bold .top .addr { color: #ddd6d1; }
+.bold .total, .bold .sums tr:last-child td { font-size: 18pt; }
+</style></head><body class="{{ look }}">
+<div class="top">
+  {% if look == "simple" %}
+  <div>{% if inv.business.logo %}<img class="logo" src="{{ inv.business.logo }}" alt="">{% endif %}<p class="biz">{{ inv.business.name }}</p></div>
+  <div class="from"><p class="addr">{{ [inv.business.address, inv.business.phone, inv.business.email]|select|join("\n") }}</p></div>
+  {% else %}
+  {% if inv.business.logo %}<img class="logo" src="{{ inv.business.logo }}" alt="">{% endif %}
+  <p class="biz">{{ inv.business.name }}</p>
+  <p class="addr">{{ [inv.business.address, inv.business.phone, inv.business.email]|select|join("\n") }}</p>
+  {% if look == "bold" %}<h1>{{ inv.title }}</h1>{% endif %}
+  {% endif %}
+</div>
+{% if look != "bold" %}<h1>{{ inv.title }}</h1>{% endif %}
+<div class="facts">
+  <div><p class="k">Prepared for</p><p class="v">{{ inv.client.name }}</p>{% if inv.client.address or (t and t.client_id) %}<p class="addr">{{ inv.client.address }}{% if t and t.client_id %}{% if inv.client.address %}
+
+{% endif %}{{ t.id_label }}: {{ t.client_id }}{% endif %}</p>{% endif %}</div>
+  <div><p class="k">Date</p><p class="v">{{ inv.date|nice_date }}</p></div>
+  <div><p class="k">Open until</p><p class="v">{{ inv.expires_on|nice_date }}</p></div>
+  {% if inv.version > 1 %}<div><p class="k">Version</p><p class="v">{{ inv.version }}</p></div>{% endif %}
+  {% if t and t.seller_id %}<div><p class="k">{{ t.id_label }}</p><p class="v">{{ t.seller_id }}</p></div>{% endif %}
+</div>
+{% if inv.intro %}<p class="text">{{ inv.intro }}</p>{% endif %}
+<div class="list">
+{% include "items_pdf.html" %}
+</div>
+{% if inv.terms %}<h2>Terms</h2><p class="text">{{ inv.terms }}</p>{% endif %}
+</body></html>

@@ -23,29 +23,29 @@ check(await mail(adminEmail, `Meera Foods ${id}`), "the admin is told about the 
 
 // Admin
 const admin = await open();
-await setPassword(admin, link(await mail(adminEmail, "Set your DakFlow password")));
+await setPassword(admin, link(await mail(adminEmail, "Set your Clivoy password")));
 await admin.getByRole("link", { name: "Sign in" }).last().click();
 await admin.getByLabel("Email").fill(adminEmail); await admin.getByLabel("Password").fill(PASSWORD); await admin.getByRole("button", { name: "Continue" }).click();
 await admin.getByRole("heading", { name: "Turn on two-step verification" }).waitFor(); await shot(admin, "two-step");
 const secret = await admin.locator(".fig").innerText();
-writeFileSync("/tmp/dakflow-e2e.json", JSON.stringify({ secret, owner, adminEmail }));
+writeFileSync("/tmp/clivoy-e2e.json", JSON.stringify({ secret, owner, adminEmail }));
 await admin.getByLabel("Code").fill(totp(secret)); await admin.getByRole("button", { name: "Sign in" }).click();
 await admin.getByRole("heading", { name: "Admin home" }).waitFor(); await admin.getByText("Active customers").waitFor(); await shot(admin, "admin-home");
 await admin.getByRole("link", { name: "Applications" }).click(); await admin.getByRole("heading", { name: `Meera Foods ${id}` }).waitFor(); await shot(admin, "admin-applications");
 await admin.getByRole("link", { name: "Create customer" }).first().click();
 await admin.waitForFunction((v) => document.querySelector("[name=email]")?.value === v, owner);
 await admin.getByLabel("Plan", { exact: true }).selectOption("starter");
-check(await admin.getByLabel("Amount received").inputValue() === "249.00", "the usual price is filled in");
+check(await admin.getByLabel("Amount received").inputValue() === "5.00", "the usual price is filled in");
 await admin.getByLabel("Reference").fill("UTR123"); await shot(admin, "admin-new-customer");
 await admin.getByRole("button", { name: "Create and email the link" }).click();
 await admin.getByRole("heading", { name: `Meera Foods ${id}` }).waitFor(); await admin.getByText("1,000 left").waitFor(); await shot(admin, "admin-customer");
 
 // Customer
 const me = await open();
-await setPassword(me, link(await mail(owner, "Set your DakFlow password")));
+await setPassword(me, link(await mail(owner, "Set your Clivoy password")));
 await me.getByRole("link", { name: "Sign in" }).last().click();
 await me.getByLabel("Email").fill(owner); await me.getByLabel("Password").fill(PASSWORD); await me.getByRole("button", { name: "Sign in" }).click();
-await me.getByRole("heading", { name: "Set up DakFlow" }).waitFor(); await shot(me, "home-empty");
+await me.getByRole("heading", { name: "Set up Clivoy" }).waitFor(); await shot(me, "home-empty");
 await me.getByRole("link", { name: "Open settings" }).click();
 await me.getByLabel("Address").fill("12 MG Road\nPune 411001"); await me.getByLabel("UPI ID").fill("meera@upi");
 await me.getByRole("button", { name: "Save settings" }).click(); await me.getByText("Saved.").waitFor(); await shot(me, "settings");

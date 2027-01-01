@@ -19,13 +19,13 @@ class Settings(BaseSettings):
     public_url: str = "http://localhost:3000"
     plans_file: str = str(Path(__file__).parent.parent / "settings" / "plans.json")
 
-    # DakFlow's own messages (password links, new applications, warnings).
+    # Clivoy's own messages (password links, new applications, warnings).
     system_smtp_host: str = "localhost"
     system_smtp_port: int = 1025
     system_smtp_security: str = "none"  # none | starttls | ssl
     system_smtp_username: str = ""
     system_smtp_password: str = ""
-    system_from_email: str = "dakflow@example.com"
+    system_from_email: str = "clivoy@example.com"
     admin_notify_email: str = "admin@example.com"
 
     # Inbox that receives domain-check emails, so DKIM can be read from a real delivery.

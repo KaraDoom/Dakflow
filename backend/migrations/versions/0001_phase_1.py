@@ -391,10 +391,10 @@ def upgrade():
     op.execute("CREATE TRIGGER no_change BEFORE UPDATE ON invoice_files "
                "FOR EACH ROW EXECUTE FUNCTION forbid_change()")
 
-    op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO dakflow_app")
-    op.execute("REVOKE UPDATE, DELETE ON ledger, activity, payments FROM dakflow_app")
-    op.execute("REVOKE UPDATE ON invoice_files FROM dakflow_app")
-    op.execute("REVOKE ALL ON alembic_version FROM dakflow_app")
+    op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO clivoy_app")
+    op.execute("REVOKE UPDATE, DELETE ON ledger, activity, payments FROM clivoy_app")
+    op.execute("REVOKE UPDATE ON invoice_files FROM clivoy_app")
+    op.execute("REVOKE ALL ON alembic_version FROM clivoy_app")
     op.execute("INSERT INTO controls (id, stop_all) VALUES (1, false)")
 
 

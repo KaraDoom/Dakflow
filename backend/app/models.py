@@ -293,6 +293,9 @@ class Invoice(Base):
     sgst_total: Mapped[Decimal | None]
     igst_total: Mapped[Decimal | None]
     other_tax_total: Mapped[Decimal | None]
+    # Made from an accepted proposal. An uploaded PDF has no tax details, so the business must check the tax first.
+    proposal_id: Mapped[UUID | None]
+    check_tax: Mapped[bool] = mapped_column(default=False)
     public_token: Mapped[str] = mapped_column(unique=True)
     taken_down_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = now_col()
@@ -301,6 +304,9 @@ class Invoice(Base):
     __table_args__ = (
         UniqueConstraint("business_id", "number"),
         UniqueConstraint("business_id", "id"),
+        ForeignKeyConstraint(["business_id", "proposal_id"], ["proposals.business_id", "proposals.id"]),
+        # One accepted proposal can never make two invoices.
+        UniqueConstraint("proposal_id", name="invoices_one_per_proposal"),
         CheckConstraint("status in ('draft','queued','sent','failed','unknown')"),
         CheckConstraint("payment_status in ('unpaid','paid')"),
         CheckConstraint("total >= 0"),
@@ -377,6 +383,9 @@ class Send(Base):
     file_id: Mapped[UUID | None]
     appointment_id: Mapped[UUID | None]
     invitation_id: Mapped[UUID | None]
+    proposal_version_id: Mapped[UUID | None]
+    message: Mapped[str] = mapped_column(default="")  # what the business wrote above the button of a proposal email
+    attach_pdf: Mapped[bool] = mapped_column(default=False)
     to_email: Mapped[str]
     status: Mapped[str] = mapped_column(String(10), default="queued")
     attempts: Mapped[int] = mapped_column(default=0)
@@ -398,9 +407,10 @@ class Send(Base):
         ForeignKeyConstraint(["business_id", "file_id"], ["invoice_files.business_id", "invoice_files.id"]),
         ForeignKeyConstraint(["business_id", "appointment_id"], ["appointments.business_id", "appointments.id"]),
         ForeignKeyConstraint(["business_id", "invitation_id"], ["invitations.business_id", "invitations.id"]),
+        ForeignKeyConstraint(["business_id", "proposal_version_id"], ["proposal_versions.business_id", "proposal_versions.id"]),
         CheckConstraint("status in ('queued','sending','accepted','failed','unknown','cancelled')", name="sends_status"),
-        CheckConstraint("kind in ('invoice','booking','change','cancel','reminder','kept','invitation')", name="sends_kind"),
-        CheckConstraint("num_nonnulls(invoice_id, appointment_id, invitation_id) = 1 "
+        CheckConstraint("kind in ('invoice','booking','change','cancel','reminder','kept','invitation','proposal')", name="sends_kind"),
+        CheckConstraint("num_nonnulls(invoice_id, appointment_id, invitation_id, proposal_version_id) = 1 "
                         "AND (invoice_id IS NULL) = (file_id IS NULL)", name="sends_subject"),
         # One reminder per appointment, and one open invitation per guest.
         Index("sends_one_reminder", "appointment_id", unique=True,
@@ -410,10 +420,13 @@ class Send(Base):
         # An invoice cannot be queued twice at once, even from two browser tabs.
         Index("sends_one_open", "invoice_id", unique=True,
               postgresql_where=text("status in ('queued','sending','unknown')")),
+        Index("sends_one_open_proposal", "proposal_version_id", unique=True,
+              postgresql_where=text("status in ('queued','sending','unknown')")),
         Index("sends_queue", "smtp_account_id", "status", "created_at"),
         Index("sends_day", "business_id", "claimed_at"),
         Index("sends_batch", "batch_id"),
     )
+    proposal_version: Mapped["ProposalVersion | None"] = relationship(viewonly=True)
 
 
 class Calendar(Base):
@@ -467,11 +480,14 @@ class Appointment(Base):
     requested_start: Mapped[datetime | None]
     sequence: Mapped[int] = mapped_column(default=0)
     email_problem: Mapped[str] = mapped_column(default="")
+    proposal_id: Mapped[UUID | None]  # booked with the button on this proposal
     public_token: Mapped[str] = mapped_column(unique=True)
     taken_down_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = now_col()
     __table_args__ = (
         UniqueConstraint("business_id", "id"),
+        ForeignKeyConstraint(["business_id", "proposal_id"], ["proposals.business_id", "proposals.id"]),
+        Index("appointments_proposal", "proposal_id"),
         ForeignKeyConstraint(["business_id", "service_id"], ["services.business_id", "services.id"]),
         CheckConstraint("status in ('booked','confirmed','cancelled')"),
         CheckConstraint("source in ('link','form','csv')"),
@@ -512,6 +528,71 @@ class Rsvp(Base):
         ForeignKeyConstraint(["business_id", "invitation_id"], ["invitations.business_id", "invitations.id"], ondelete="CASCADE"),
         UniqueConstraint("invitation_id", "contact"),
         CheckConstraint("answer in ('yes','no','maybe')"), CheckConstraint("guests between 0 and 50"),
+    )
+
+
+class Proposal(Base):
+    """What all versions of one proposal share."""
+    __tablename__ = "proposals"
+    id: Mapped[UUID] = pk()
+    business_id: Mapped[UUID] = biz_fk()
+    source: Mapped[str] = mapped_column(String(4))
+    # Why the draft invoice could not be made when the client accepted.
+    invoice_problem: Mapped[str] = mapped_column(default="")
+    created_at: Mapped[datetime] = now_col()
+    __table_args__ = (UniqueConstraint("business_id", "id"), CheckConstraint("source in ('form','pdf')"))
+
+
+class ProposalVersion(Base):
+    """One version, with its own private link. `content` is what was typed, in the form of an invoice. Sending
+    makes `snapshot` and `pdf`, which are what the client sees and never follow later changes in Settings."""
+    __tablename__ = "proposal_versions"
+    id: Mapped[UUID] = pk()
+    business_id: Mapped[UUID] = biz_fk()
+    proposal_id: Mapped[UUID]
+    number: Mapped[int]
+    status: Mapped[str] = mapped_column(String(8), default="draft")
+    title: Mapped[str]
+    client_name: Mapped[str]
+    client_email: Mapped[str]
+    total: Mapped[Decimal]
+    currency: Mapped[str] = mapped_column(String(3))
+    expires_on: Mapped[date] = mapped_column(Date)
+    expires_at: Mapped[datetime | None]  # the end of that day, worked out when it is sent
+    content: Mapped[dict]
+    snapshot: Mapped[dict | None]
+    pdf: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    sha256: Mapped[str] = mapped_column(default="")
+    answered_at: Mapped[datetime | None]
+    answer_name: Mapped[str] = mapped_column(default="")
+    answer_reason: Mapped[str] = mapped_column(default="")
+    public_token: Mapped[str] = mapped_column(unique=True)
+    taken_down_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = now_col()
+    __table_args__ = (
+        ForeignKeyConstraint(["business_id", "proposal_id"], ["proposals.business_id", "proposals.id"], ondelete="CASCADE"),
+        UniqueConstraint("business_id", "id"),
+        UniqueConstraint("proposal_id", "number"),
+        CheckConstraint("status in ('draft','sent','accepted','declined')", name="proposal_versions_status"),
+        CheckConstraint("(status in ('accepted','declined')) = (answered_at IS NOT NULL)", name="proposal_versions_answer"),
+        CheckConstraint("status = 'draft' OR (snapshot IS NOT NULL AND pdf IS NOT NULL AND expires_at IS NOT NULL)",
+                        name="proposal_versions_copy"),
+        CheckConstraint("total >= 0"),
+        Index("proposal_versions_one_accepted", "proposal_id", unique=True, postgresql_where=text("status = 'accepted'")),
+    )
+
+
+class ProposalPage(Base):
+    """A picture of one page of an uploaded PDF, because many phones cannot show a PDF inside a web page."""
+    __tablename__ = "proposal_pages"
+    version_id: Mapped[UUID] = mapped_column(primary_key=True)
+    number: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    business_id: Mapped[UUID] = biz_fk()
+    width: Mapped[int]
+    height: Mapped[int]
+    image: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    __table_args__ = (
+        ForeignKeyConstraint(["business_id", "version_id"], ["proposal_versions.business_id", "proposal_versions.id"], ondelete="CASCADE"),
     )
 
 
@@ -574,6 +655,7 @@ TENANT_TABLES = {
     "suppressions": "business_id", "request_keys": "business_id",
     "calendars": "business_id", "services": "business_id", "blocked_dates": "business_id", "appointments": "business_id",
     "invitations": "business_id", "rsvps": "business_id", "tax_counters": "business_id",
+    "proposals": "business_id", "proposal_versions": "business_id", "proposal_pages": "business_id",
 }
 # Tables a customer session must never read.
 SYSTEM_TABLES = ["users", "admins", "auth_tokens", "sessions", "applications", "abuse_reports", "activity"]

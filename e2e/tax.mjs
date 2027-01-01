@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { BASE, PASSWORD, check, mail, shot, start } from "./lib.mjs";
 
-const { owner } = JSON.parse(readFileSync("/tmp/dakflow-e2e.json", "utf8")), { browser, open, problems } = await start();
+const { owner } = JSON.parse(readFileSync("/tmp/clivoy-e2e.json", "utf8")), { browser, open, problems } = await start();
 const me = await open(), id = Date.now().toString(36), client = `tax-${id}@example.org`;
 const press = (name) => me.getByRole("button", { name, exact: true }).click(), field = (name) => me.getByLabel(name, { exact: true });
 const settings = async (work) => { await me.goto(`${BASE}/app/settings`); await field("Currency").waitFor(); await work(); await press("Save settings"); await me.getByText("Saved.").waitFor(); };

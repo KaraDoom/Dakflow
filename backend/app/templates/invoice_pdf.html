@@ -15,23 +15,10 @@ h1 { font-size: 21pt; font-weight: 600; margin: 0; line-height: 1.1; text-align:
 .meta--gst { gap: 7mm; }
 .k { color: #6b625d; font-size: 8.5pt; margin: 0; }
 .v { margin: 0; font-weight: 600; }
-table { width: 100%; border-collapse: collapse; }
-th { text-align: left; font-weight: 600; font-size: 8.5pt; color: #6b625d; border-bottom: 1pt solid #26201c; padding: 2mm 0; }
-td { padding: 2.6mm 3mm 2.6mm 0; border-bottom: .5pt solid #d8d1cb; vertical-align: top; overflow-wrap: anywhere; }
-.r { text-align: right; white-space: nowrap; padding-right: 0; font-variant-numeric: tabular-nums; }
-th.r, td.r { padding-left: 5mm; }
-tr { break-inside: avoid; }
-.total { display: flex; justify-content: flex-end; gap: 12mm; font-size: 14pt; font-weight: 600; margin: 5mm 0 9mm; }
+{% include "items_pdf.css" %}
 .pay { display: flex; gap: 7mm; align-items: center; break-inside: avoid; border-top: .5pt solid #d8d1cb; padding-top: 6mm; }
 .pay img { width: 30mm; height: 30mm; }
 .pay p { margin: 0 0 1mm; overflow-wrap: anywhere; }
-.taxed td, .taxed th { font-size: 8.5pt; padding-right: 2mm; }
-.taxed th.r, .taxed td.r { padding-left: 2mm; padding-right: 0; }
-.rate { display: block; color: #6b625d; font-size: 7.5pt; }
-.sums { width: 84mm; margin: 4mm 0 0 auto; }
-.sums td { border: 0; padding: .8mm 0; }
-.sums tr:last-child td { border-top: 1pt solid #26201c; font-size: 14pt; font-weight: 600; padding-top: 2mm; }
-.after { margin: 0 0 9mm; text-align: right; color: #4a423d; }
 .sign { width: 70mm; margin: 12mm 0 0 auto; break-inside: avoid; text-align: center; }
 .sign p { margin: 0; }
 .sign .line { margin-top: 18mm; border-top: .5pt solid #26201c; padding-top: 1.5mm; color: #4a423d; }
@@ -64,33 +51,7 @@ State: {{ t.seller_state }}{% endif %}</p>
   <div><p class="k">Reverse charge</p><p class="v">{{ "Yes" if t.reverse_charge else "No" }}</p></div>
   {% endif %}
 </div>
-{% if t %}
-<table class="taxed">
-  <thead><tr><th>Description</th>{% if t.kind == "gst" %}<th>HSN/SAC</th>{% endif %}<th class="r">Quantity</th><th class="r">Price{% if t.prices_include_tax %} with tax{% endif %}</th><th class="r">{{ "Taxable value" if t.kind == "gst" else "Before tax" }}</th>{% for p in t.parts %}<th class="r">{{ p.name }}</th>{% endfor %}</tr></thead>
-  <tbody>
-  {% for i in inv["items"] %}
-  {% set x = t["items"][loop.index0] %}
-  <tr><td>{{ i.description }}</td>{% if t.kind == "gst" %}<td>{{ x.hsn }}</td>{% endif %}<td class="r">{{ i.quantity|nice_qty }}</td><td class="r">{{ i.unit_price|money(inv.currency) }}</td><td class="r">{{ x.taxable|money(inv.currency) }}</td>{% for p in x.parts %}<td class="r">{{ p.amount|money(inv.currency) }}<span class="rate">{{ p.rate }}%</span></td>{% endfor %}</tr>
-  {% endfor %}
-  </tbody>
-</table>
-<table class="sums">
-  <tr><td>{{ "Taxable value" if t.kind == "gst" else "Before tax" }}</td><td class="r">{{ t.taxable|money(inv.currency) }}</td></tr>
-  {% for p in t.parts %}<tr><td>{{ p.name }}{% if t.reverse_charge %} (not added){% endif %}</td><td class="r">{{ p.amount|money(inv.currency) }}</td></tr>{% endfor %}
-  <tr><td>Total</td><td class="r">{{ inv.total|money(inv.currency) }}</td></tr>
-</table>
-<p class="after">{% if t.reverse_charge %}Tax of {{ t.tax|money(inv.currency) }} is payable by the client under reverse charge.{% endif %}</p>
-{% else %}
-<table>
-  <thead><tr><th>Description</th><th class="r">Quantity</th><th class="r">Price</th><th class="r">Amount</th></tr></thead>
-  <tbody>
-  {% for i in inv["items"] %}
-  <tr><td>{{ i.description }}</td><td class="r">{{ i.quantity|nice_qty }}</td><td class="r">{{ i.unit_price|money(inv.currency) }}</td><td class="r">{{ i.amount|money(inv.currency) }}</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
-<div class="total"><span>Total</span><span>{{ inv.total|money(inv.currency) }}</span></div>
-{% endif %}
+{% include "items_pdf.html" %}
 {% if qr or inv.business.payment_link %}
 <div class="pay">
   {% if qr %}<img src="{{ qr }}" alt="">{% endif %}

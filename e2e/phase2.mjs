@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { BASE, PASSWORD, check, mail, mails, shot, start } from "./lib.mjs";
 
 const { browser, open, problems } = await start();
-const { owner } = JSON.parse(readFileSync("/tmp/dakflow-e2e.json", "utf8"));
+const { owner } = JSON.parse(readFileSync("/tmp/clivoy-e2e.json", "utf8"));
 const id = Date.now().toString(36), visitorEmail = `visitor-${id}@example.org`;
 const day = (n) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(Date.now() + n * 864e5);
 

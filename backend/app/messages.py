@@ -7,8 +7,8 @@ from email.utils import format_datetime, formataddr
 from zoneinfo import ZoneInfo
 
 from .config import settings
-from .models import Appointment, Business, Calendar, Invitation, Invoice, InvoiceFile, Send, SmtpAccount
-from .render import invoice_url, pdf_name, templates
+from .models import Appointment, Business, Calendar, Invitation, Invoice, InvoiceFile, ProposalVersion, Send, SmtpAccount
+from .render import invoice_url, money, nice_date, pdf_name, proposal_pdf_name, templates
 from .security import sign
 from .timeutil import INDIA, now
 
@@ -32,6 +32,10 @@ def invitation_url(i: Invitation) -> str:
     return f"{settings().public_url}/v/{i.public_token}"
 
 
+def proposal_url(v: ProposalVersion) -> str:
+    return f"{settings().public_url}/p/{v.public_token}"
+
+
 def _ics_text(value: str) -> str:
     return _line(value).replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,")
 
@@ -52,8 +56,8 @@ def calendar_file(a: Appointment, account: SmtpAccount, business: str, cancel: b
     title = _ics_text(f"{a.service_name} with {business}")
     organizer = _line(account.from_name).replace('"', "")
     lines = [
-        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//DakFlow//EN", "CALSCALE:GREGORIAN",
-        f"METHOD:{'CANCEL' if cancel else 'REQUEST'}", "BEGIN:VEVENT", f"UID:{a.id}@dakflow",
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Clivoy//EN", "CALSCALE:GREGORIAN",
+        f"METHOD:{'CANCEL' if cancel else 'REQUEST'}", "BEGIN:VEVENT", f"UID:{a.id}@clivoy",
         f"DTSTAMP:{stamp(now())}", f"DTSTART:{stamp(a.starts_at)}", f"DTEND:{stamp(a.ends_at)}",
         f"SEQUENCE:{a.sequence}", f"SUMMARY:{title}", f"STATUS:{'CANCELLED' if cancel else 'CONFIRMED'}",
         f'ORGANIZER;CN="{organizer}":mailto:{account.from_email}',
@@ -72,7 +76,7 @@ def _message(account: SmtpAccount, send: Send, business: str, subject: str, temp
     m["To"] = send.to_email
     m["Date"] = format_datetime(now().astimezone(INDIA))
     m["Message-ID"] = send.message_id
-    m["X-DakFlow-ID"] = str(send.id)
+    m["X-Clivoy-ID"] = str(send.id)
     m["List-Unsubscribe"] = f"<{settings().public_url}/api/public/opt-out/{token}>"
     m["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
     m.set_content(templates.get_template(f"{template}.txt").render(**values))
@@ -88,6 +92,16 @@ def build(s, account: SmtpAccount, send: Send) -> bytes:
         m = _message(account, send, name, f"Invoice {snap['number']} from {name}", "invoice_email",
                      inv={"currency": "INR"} | snap, url=invoice_url(s.get_one(Invoice, send.invoice_id)))
         m.add_attachment(file.pdf, maintype="application", subtype="pdf", filename=pdf_name(snap["number"]))
+        return m.as_bytes(policy=SMTP)
+
+    if send.kind == "proposal":
+        v = s.get_one(ProposalVersion, send.proposal_version_id)
+        biz = v.snapshot["business"]
+        m = _message(account, send, biz["name"], f"Proposal: {v.title}", "notice", heading=v.title,
+                     lines=[f"Total: {money(v.total, v.currency)}", f"Open until {nice_date(v.expires_on)}"], body=send.message,
+                     url=proposal_url(v), button="View proposal", contact=biz["email"])
+        if send.attach_pdf:
+            m.add_attachment(v.pdf, maintype="application", subtype="pdf", filename=proposal_pdf_name(v.title))
         return m.as_bytes(policy=SMTP)
 
     biz = s.get_one(Business, send.business_id)

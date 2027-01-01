@@ -15,7 +15,7 @@ export type Accounts = ReturnType<typeof useAccounts>;
 
 export function AccountField({ from: a, error }: { from: Accounts; error?: string }) {
   if (a.none) return <Note kind="warn"><span>Connect and test an email account before you send.</span><Link href="/app/email-accounts">Email accounts</Link></Note>;
-  return <Field label="Send from" help="DakFlow never switches to another account by itself." error={error}>
+  return <Field label="Send from" help="Clivoy never switches to another account by itself." error={error}>
     <select value={a.chosen} onChange={(e) => a.choose(e.target.value)}>
       <option value="">Choose an email account</option>
       {a.ready.map((x) => <option key={x.id} value={x.id}>{x.label} ({x.from_email})</option>)}
@@ -23,7 +23,7 @@ export function AccountField({ from: a, error }: { from: Accounts; error?: strin
   </Field>;
 }
 
-/** Plain share links. DakFlow does not send WhatsApp or Telegram messages itself. */
+/** Plain share links. Clivoy does not send WhatsApp or Telegram messages itself. */
 export function Share({ url, text }: { url: string; text: string }) {
   const [copied, setCopied] = useState(false);
   return <div className="row">

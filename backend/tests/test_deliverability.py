@@ -351,7 +351,7 @@ def start(t, smtp, **values):
 
 
 def deliver(t, headers, folder="INBOX"):
-    Box.mail = {folder: [(f"DakFlow domain check {account(t).check_token}", headers)]}
+    Box.mail = {folder: [(f"Clivoy domain check {account(t).check_token}", headers)]}
     domaincheck.read_checks()
 
 

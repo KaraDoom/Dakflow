@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { fromApi } from "@/lib/server";
 
-export const metadata: Metadata = { title: "Contact | DakFlow", description: "How to reach DakFlow." };
+export const metadata: Metadata = { title: "Contact | Clivoy", description: "How to reach Clivoy." };
 
 export default async function Contact() {
   const s = await fromApi("/public/site");

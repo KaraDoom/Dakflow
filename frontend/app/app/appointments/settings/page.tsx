@@ -52,7 +52,7 @@ function Hours({ start, reload }: { start: any; reload: () => Promise<void> }) {
       <Field label="Time zone" error={error?.field === "timezone" ? error.message : undefined}><select value={zone} onChange={(e) => setZone(e.target.value)}>{[...new Set([zone, ...zones])].map((z) => <option key={z} value={z}>{z === "Asia/Kolkata" ? "India (Asia/Kolkata)" : z.replaceAll("_", " ")}</option>)}</select></Field>
       <h2>Online booking</h2>
       <label className="check"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /><span>Let clients book with my link<span className="help" style={{ display: "block" }}>They see only your free times, from 2 hours to 60 days ahead.</span></span></label>
-      {!start.captcha_ready && <Note kind="warn"><span>Online booking is not switched on for DakFlow yet. Contact us.</span></Note>}
+      {!start.captcha_ready && <Note kind="warn"><span>Online booking is not switched on for Clivoy yet. Contact us.</span></Note>}
       <AccountField from={accounts} />
       <ErrorNote error={error} />{saved && <Note kind="ok"><span>Saved.</span></Note>}
       <div><Button main type="submit" busy={busy}>Save hours and booking</Button></div></div></form>

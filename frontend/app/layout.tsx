@@ -7,9 +7,9 @@ import { DEMO } from "@/lib/files";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "DakFlow | Send invoices from your own email",
+  title: "Clivoy | From proposal to paid, from your own email",
   ...(DEMO && { robots: { index: false, follow: false } }),
-  description: "DakFlow helps small businesses in India create invoices and send them from their own email account.",
+  description: "Send proposals, bookings, invoices and invitations from your own email account. Made for small businesses.",
 };
 
 export default function Layout({ children }: { children: React.ReactNode }) {

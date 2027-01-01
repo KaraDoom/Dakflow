@@ -1,4 +1,5 @@
 "use client";
+import Link from "@/components/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { emailName, EmailResult } from "@/components/emails";
@@ -24,7 +25,7 @@ export default function Appointment() {
       <div className="split">
         <div className="stack">
           <h2>Client</h2>
-          <dl className="facts">{[["Name", d.client_name], ["Email", d.client_email], ["Phone", d.client_phone], ["Booked by", ({ link: "Client, with your link", form: "You", csv: "You, from a file" } as Record<string, string>)[d.source]]].filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+          <dl className="facts">{[["Name", d.client_name], ["Email", d.client_email], ["Phone", d.client_phone], ["Booked by", ({ link: "Client, with your link", form: "You", csv: "You, from a file" } as Record<string, string>)[d.source]], ["Proposal", d.proposal && <Link href={`/app/proposals/${d.proposal.id}`}>{d.proposal.title}</Link>]].filter(([, v]) => v).map(([k, v]) => <div key={k as string}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
           {d.note && <><h2>Private note</h2><p className="wrap">{d.note}</p></>}
           {open && <><h2>Change</h2>
             {moving ? <div className="form"><DateAndTime service={d.service_id} zone={d.timezone} onChange={setStart} />
