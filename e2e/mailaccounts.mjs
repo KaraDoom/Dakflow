@@ -25,7 +25,7 @@ await me.getByLabel("Connect the inbox").check(); check(await value("Inbox serve
 const to = `bounce-${Date.now().toString(36)}@example.org`, day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(Date.now() + 12 * 864e5);
 await me.goto(`${BASE}/app/appointments/new`); await me.getByLabel("Date").fill(day); await me.getByLabel("Start time").fill("11:00");
 await me.getByLabel("Name", { exact: true }).fill("Bounce test"); await me.getByLabel("Email", { exact: true }).fill(to); await press(me, "Book and email the client");
-await me.getByRole("heading", { name: "Emails" }).waitFor(); await mail(to, "Your appointment is booked");
+await me.getByRole("heading", { name: "Emails" }).waitFor(); await mail(to, "is confirmed");
 await me.getByText("Accepted by server").waitFor();
 execFileSync("python", ["-c", `
 from sqlalchemy import select

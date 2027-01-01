@@ -52,7 +52,7 @@ def test_each_way_to_meet_reaches_the_email_and_the_calendar(shop, smtp):
         assert page(r.json()["token"])["way"]["kind"] == way
         run_account(shop.account)
         subject, body, ics = texts(smtp, f"{way}@example.org")[0]
-        assert text in body and text.replace(";", "\\;") in ics and "EVIL" not in body + ics, way
+        assert text in body and "EVIL" not in body + ics and "http" not in ics, way
         assert "LOCATION:" in ics
     row = shop.http.get("/api/appointments").json()["rows"][-1]
     assert row["way"] == {"kind": "client_place", "address": "EVIL VISITOR ADDRESS"}  # the business needs it
@@ -225,7 +225,7 @@ def test_people_added_and_taken_off(shop, smtp):
     assert put("a@example.org", "b@example.org", "client@example.org").status_code == 200
     assert put("b@example.org").status_code == 200
     run_account(shop.account)
-    assert [m[0].split(":")[0] for m in texts(smtp, "a@example.org")] == ["Your appointment is cancelled"]  # the first one had not left yet
+    assert ["is cancelled" in m[0] for m in texts(smtp, "a@example.org")] == [True]  # the first one had not left yet
     assert len(texts(smtp, "b@example.org")) == 1 and len(texts(smtp, "client@example.org")) == 1
     assert put(*[f"g{n}@example.org" for n in range(16)]).status_code == 422
     assert shop.http.get(f"/api/appointments/{id}").json()["guests"] == [{"name": "", "email": "b@example.org"}]
@@ -254,7 +254,7 @@ def test_a_booking_that_needs_a_yes(shop, smtp, outbox):
     id = shop.http.get("/api/appointments?view=requests").json()["rows"][0]["id"]
     shop.http.post(f"/api/appointments/{id}/cancel", json={"message": "We are full."})
     run_account(shop.account)
-    assert texts(smtp)[-1][0].startswith("Your booking was not accepted") and "We are full." in texts(smtp)[-1][1]
+    assert "was not accepted" in texts(smtp)[-1][0] and "We are full." in texts(smtp)[-1][1]
     assert page(token)["message"] == "We are full." and visit(shop, day(4), "x@example.org").status_code == 200
 
 

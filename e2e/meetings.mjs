@@ -37,18 +37,18 @@ await far.getByRole("link", { name: "First call" }).click(); await far.getByText
 await pickDay(far, 2); await far.locator(".month__times .slot").nth(3).click(); await shot(far, "meet-calendar"); await far.getByRole("button", { name: /^Continue with/ }).click();
 await fill(far, { "Your name": "Noah", "Your email": visitor, "Anything we should know?": "VISITORTEXT http://spam.example" }); await press(far, "Book this time"); await far.getByText("This needs an answer.").first().waitFor();
 await far.getByLabel("10 to 50").check(); await shot(far, "meet-details"); await press(far, "Book this time"); await far.getByRole("heading", { name: "You are booked" }).waitFor();
-const booked = await mail(visitor, "Your appointment is booked"), all = JSON.stringify(booked);
+const booked = await mail(visitor, "is confirmed"), all = JSON.stringify(booked);
 check(booked.Text.includes("https://meet.example.com/meera-room") && booked.Text.includes("New York time"), "the email has the video link and both clocks"); check(!/VISITORTEXT|Noah|10 to 50/.test(all), "no answer of the visitor is in the email");
 const notice = await mail(owner, "New booking: First call"); check(!/VISITORTEXT|Noah/.test(JSON.stringify(notice)), "the business hears about the booking, without the visitor's text");
 await far.getByRole("link", { name: "Open my appointment" }).click(); await far.getByRole("link", { name: "Join the video call" }).waitFor(); await shot(far, "meet-appointment");
 await press(far, "Move to a new time"); await pickDay(far, 4); await far.locator(".month__times .slot").nth(1).click(); await press(far, "Move to this time"); await far.getByRole("button", { name: "Move to a new time" }).waitFor();
-check(await mail(visitor, "Your appointment has changed") && await mail(owner, "A client moved an appointment: First call"), "the client can move it alone, and both sides hear it");
+check(await mail(visitor, "has changed") && await mail(owner, "A client moved an appointment: First call"), "the client can move it alone, and both sides hear it");
 
 // A request on a phone that needs a yes
 const phone = await open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }), asker = `ask-${id}@example.org`;
 await phone.goto(link); await shot(phone, "meet-page-phone"); await phone.getByRole("link", { name: "Kitchen visit" }).click(); await pickDay(phone, 3); await phone.locator(".month__times .slot").nth(2).click(); await shot(phone, "meet-calendar-phone"); await phone.getByRole("button", { name: /^Continue with/ }).click();
 await fill(phone, { "Your name": "Zoya", "Your email": asker, "Your address": "7 Lake View, Pune" }); await shot(phone, "meet-details-phone"); await press(phone, "Ask for this time"); await phone.getByRole("heading", { name: "Your request is sent" }).waitFor();
-await me.goto(`${BASE}/app/appointments?view=requests`); await me.locator("tbody a").first().click(); await me.getByText("7 Lake View, Pune").waitFor(); await shot(me, "meet-request"); await press(me, "Accept"); await me.getByText("Booked", { exact: true }).waitFor(); check(await mail(asker, "Your appointment is booked"), "a yes sends the confirmation");
+await me.goto(`${BASE}/app/appointments?view=requests`); await me.locator("tbody a").first().click(); await me.getByText("7 Lake View, Pune").waitFor(); await shot(me, "meet-request"); await press(me, "Accept"); await me.getByText("Booked", { exact: true }).waitFor(); check(await mail(asker, "is confirmed"), "a yes sends the confirmation");
 await me.goto(`${BASE}/app/appointments/calendar`); await me.locator(".plan__item").first().waitFor(); await shot(me, "meet-month");
 
 // The button on another website
