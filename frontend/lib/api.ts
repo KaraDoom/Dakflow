@@ -5,6 +5,14 @@ export class ApiError extends Error {
   constructor(message: string, public status: number, public field?: string) { super(message); }
 }
 
+let leaving = false;
+/** Sign out and open another page. An answer that arrives late must not open the sign-in page instead. */
+export async function leave(path: string, to: string) {
+  leaving = true;
+  await api("POST", path).catch(() => {});
+  location.assign(to);
+}
+
 export async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
   const isForm = body instanceof FormData;
   let response: Response;
@@ -19,7 +27,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
   }
   const data = await response.json().catch(() => null);
   if (!response.ok) {
-    if (response.status === 401 && !path.includes("/auth/")) {
+    if (response.status === 401 && !leaving && !path.includes("/auth/")) {
       const admin = path.startsWith("/admin");
       location.assign(admin ? "/admin/login" : "/login");
     }

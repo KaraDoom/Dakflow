@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Button, ErrorNote, Field } from "@/components/ui";
+import { Button, ErrorNote, Field, Password } from "@/components/ui";
 import { ZoneField } from "@/components/zone";
 import { api, useAction } from "@/lib/api";
 
@@ -19,7 +19,7 @@ export default function SetPassword() {
   if (token === "") return <main className="narrow"><h1>This link is not complete</h1><p>Open the link from your email again, or <Link href="/forgot">ask for a new one</Link>.</p></main>;
   return <main className="narrow"><h1>Choose a password</h1>
     <form className="stack" noValidate onSubmit={(e) => { e.preventDefault(); run(async () => setDone(await api("POST", "/auth/set-password", { token, password, timezone: zone || null }))); }}>
-      <Field label="New password" help="At least 10 characters. A few random words work well."><input type="password" name="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+      <Field label="New password" help="At least 10 characters. A few random words work well."><Password name="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
       {zone && <ZoneField names={zones} value={zone} onChange={setZone} help="Where your business is. Your clients see times in this zone. You can change it later in Settings." />}
       <ErrorNote error={error} />{error?.status === 410 && <p className="small"><Link href="/forgot">Ask for a new link</Link></p>}
       <Button main type="submit" busy={busy} disabled={password.length < 10}>Save password</Button></form></main>;

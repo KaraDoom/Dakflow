@@ -15,6 +15,7 @@ export default function Appointment() {
   const act = (what: string, body?: any) => run(async () => { await api("POST", `/appointments/${id}/${what}`, body); setMoving(false); await from.reload(); });
   return <Load from={from}>{(d) => {
     const open = d.status !== "cancelled" && !d.past;
+    const canRepeat = open && !d.taken_down && !d.sends.some((x: any) => x.blocked || (x.kind !== "reminder" && ["queued", "sending", "unknown"].includes(x.status)));
     return <>
       <Head title={when(d.starts_at, d.timezone)} sub={`${d.service}, ${length(d.minutes)}`} back={["/app/appointments", "Back to appointments"]}><Status of={d.status} /></Head>
       <ErrorNote error={error} />
@@ -35,7 +36,8 @@ export default function Appointment() {
             <h2>Client’s page</h2><p className="muted">The client can confirm, cancel or ask for a new time here.</p><Share url={d.url} text={`Your appointment: ${d.service}`} /></>}
         </div>
         <section className="stack"><h2>Emails</h2>
-          {d.sends.length ? <ul className="steps">{d.sends.map((x: any) => <li key={x.id}><div className="stack stack--tight"><strong>{emailName(x)}</strong><EmailResult send={x} onChange={from.reload} /></div></li>)}</ul> : <p className="muted">No emails for this appointment.</p>}</section>
+          {d.sends.length ? <ul className="steps">{d.sends.map((x: any) => <li key={x.id}><div className="stack stack--tight"><strong>{emailName(x)}</strong><EmailResult send={x} onChange={from.reload} /></div></li>)}</ul> : <p className="muted">No emails for this appointment.</p>}
+          {canRepeat && <div><Confirm busy={busy} label="Send confirmation again" question={`Email ${d.client_email}?`} yes="Send it" onYes={() => act("confirmation")} /></div>}</section>
       </div>
     </>;
   }}</Load>;

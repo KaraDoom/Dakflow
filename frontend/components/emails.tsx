@@ -8,6 +8,12 @@ const KIND: Record<string, string> = { booking: "Confirmation", change: "New tim
 export const emailName = (x: any) => x.kind === "invoice" ? `Invoice ${x.about}`.trim() : `${KIND[x.kind]}${x.about ? `: ${x.about}` : ""}`;
 export const emailPage = (x: any) => `/app/${x.kind === "invoice" ? "invoices" : x.kind === "invitation" ? "invitations" : x.kind === "proposal" ? "proposals" : x.kind === "mailing" ? "bulk" : "appointments"}/${x.about_id}`;
 
+/** After a bounce only. Somebody who opted out can never be unblocked here. */
+export function Unblock({ email, onDone }: { email: string; onDone: () => void }) {
+  const { busy, error, run } = useAction();
+  return <div className="stack stack--tight"><div><Confirm busy={busy} label="Unblock this address" question="Is the address correct?" yes="Yes, unblock it" onYes={() => run(async () => { await api("POST", "/blocked/remove", { email }); onDone(); })} /></div><ErrorNote error={error} /></div>;
+}
+
 /** What the server really said. "Accepted" is never shown as "delivered". */
 export function EmailResult({ send: x, onChange }: { send: any; onChange: () => void }) {
   const { busy, error, run } = useAction();
@@ -16,6 +22,7 @@ export function EmailResult({ send: x, onChange }: { send: any; onChange: () => 
     <p className="row"><Status of={x.bounced_at ? "bounced" : x.status} /><span className="small muted">{dateTime(x.bounced_at ?? x.at)}</span></p>
     {x.bounced_at ? <p className="small wrap">Accepted first, then returned: {x.bounce_detail || "no reason given"}</p>
       : x.response && <p className="small wrap">{x.code ? `Server replied ${x.code}: ` : ""}{x.response}</p>}
+    {x.blocked && <><p className="small">Clivoy sends nothing more to {x.to} because it came back.</p><Unblock email={x.to} onDone={onChange} /></>}
     {x.hold && <p className="small"><strong>{holdText(x.hold)}</strong></p>}
     {x.not_before && <p className="small muted">{x.attempts ? "Next try after" : "Goes out on"} {dateTime(x.not_before)}.</p>}
     {x.kind === "reminder" && x.status === "queued" && <div><Confirm danger busy={busy} label="Cancel reminder" question="The client will not be reminded." yes="Cancel it" onYes={() => run(async () => { await api("POST", `/emails/${x.id}/cancel`); onChange(); })} /></div>}

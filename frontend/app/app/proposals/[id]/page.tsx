@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
-import { EmailResult } from "@/components/emails";
+import { EmailResult, Unblock } from "@/components/emails";
 import { ProposalPages, ProposalSheet, ProposalStatus, ProposalSummary } from "@/components/proposal";
 import { SendProposal } from "@/components/proposals";
 import { Share } from "@/components/send";
@@ -42,7 +42,7 @@ export default function Proposal() {
               : <>{d.invoice_problem && <Note kind="warn"><span>The draft invoice could not be made. {d.invoice_problem}</span></Note>}<div><Button busy={act.busy} onClick={invoice}>Make draft invoice</Button></div></>}</>}
           {d.appointments.length > 0 && <><h2>Calls</h2><ul className="steps">{d.appointments.map((a: any) => <li key={a.id}><span><Link href={`/app/appointments/${a.id}`}>{when(a.starts_at, d.timezone)}</Link><span className="sub">{a.service}</span></span><Status of={a.status} /></li>)}</ul></>}
           {(d.can_send || d.sends.length > 0) && <h2>Email</h2>}
-          {d.can_send && !d.problem && (d.blocked ? <Note kind="warn"><span>{d.blocked === "opt_out" ? "This client opted out of your emails" : "This email address bounced before"}, so Clivoy cannot email them.</span></Note>
+          {d.can_send && !d.problem && (d.blocked ? <Note kind="warn"><span>{d.blocked === "opt_out" ? "This client opted out of your emails" : "This email address bounced before"}, so Clivoy cannot email them.</span>{d.blocked !== "opt_out" && !d.sends.some((x: any) => x.blocked) && <Unblock email={d.client_email} onDone={from.reload} />}</Note>
             : !waiting && (d.state === "sent" && !again ? <div><Button onClick={() => setAgain(true)}>Send again</Button></div>
               : <SendProposal id={id} d={d} onCancel={again ? () => setAgain(false) : undefined} onSent={() => { setAgain(false); from.reload(); }} />))}
           {d.sends.length > 0 && <ul className="steps">{d.sends.map((x: any) => <li key={x.id}><div className="stack stack--tight">{d.versions.length > 1 && <strong>Version {x.version}</strong>}<EmailResult send={x} onChange={from.reload} /></div></li>)}</ul>}
