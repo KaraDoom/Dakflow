@@ -124,6 +124,8 @@ Your company name, email, phone and address are in one file: `frontend/company.j
 | `email`, `phone` | How customers reach you. Write the phone number with its country code |
 | `address` | The postal address. Use `\n` for a new line |
 | `law`, `courts` | The country or state whose law applies, and the city of the courts |
+| `refund_days` | How many days after a payment a customer can ask for a refund |
+| `deletion_days` | How many days you take to delete details after someone asks |
 | `policies_updated` | The day you last changed a policy, as year-month-day |
 
 An empty line is left out of the pages. These details are public, so never put a password or a private number here.

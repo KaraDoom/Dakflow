@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import { Updated, WriteToUs } from "@/components/company";
 import Link from "@/components/link";
-import { company as c } from "@/lib/company";
+import { company as c, owner } from "@/lib/company";
 
 export const metadata: Metadata = { title: "Terms of use | Clivoy", description: "The rules for using Clivoy." };
 
 export default function Terms() {
   return <main className="container pub prose"><h1>Terms of use</h1><Updated />
-    <p>These terms are between you and {c.legal_name ? `${c.legal_name}, which runs Clivoy` : "Clivoy"}. By using Clivoy, you agree to them. If you use it for a business, you confirm that you may agree for that business.</p>
+    <p>These terms are between you and {owner ? `${owner}, which runs Clivoy` : "Clivoy"}. By using Clivoy, you agree to them. If you use it for a business, you confirm that you may agree for that business.</p>
     <h2>Accounts</h2><p>We open accounts after we have checked your business and received your payment. Give us correct details and keep them up to date. Each business has one login. Keep your password private, and tell us at once if someone else may know it.</p>
     <h2>Plans and payment</h2><p>Our prices are on the <Link href="/#pricing">home page</Link>. You pay us directly, in advance. Plans do not renew by themselves. Plan emails that you do not use expire at the end of each plan month. Extra emails can be used only while a plan is active. See also <Link href="/refunds">refunds</Link>.</p>
     <h2>What you may send</h2><ul><li>Send only to people who expect to hear from your business, such as your clients and guests.</li><li>Do not send advertising to bought or copied lists.</li><li>Do not send anything false, illegal or harmful, or pretend to be someone else.</li><li>Follow the rules of your own email provider.</li></ul>

@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { Updated, WriteToUs } from "@/components/company";
-import { company as c } from "@/lib/company";
+import { company as c, owner } from "@/lib/company";
 
 export const metadata: Metadata = { title: "Privacy policy | Clivoy", description: "What Clivoy stores, why, and your choices." };
 
 export default function Privacy() {
   return <main className="container pub prose"><h1>Privacy policy</h1><Updated />
-    <p>Clivoy helps businesses send proposals, invoices, appointments and invitations from their own email accounts.{c.legal_name && ` It is run by ${c.legal_name}${c.address && `, ${c.address.replace(/\s*\n\s*/g, ", ")}`}.`} This policy says what we store, why, and what you can ask us to do.</p>
+    <p>Clivoy helps businesses send proposals, invoices, appointments and invitations from their own email accounts.{owner && ` It is run by ${owner}${c.address && `, ${c.address.replace(/\s*\n\s*/g, ", ")}`}.`} This policy says what we store, why, and what you can ask us to do.</p>
     <h2>If you apply or have an account</h2><p>We store:</p>
     <ul><li>what you type in the application and in your settings, such as your name, business, email, phone, address and tax number</li>
       <li>your payments to us: amount, date, method and reference</li>
@@ -24,6 +24,6 @@ export default function Privacy() {
       <li>authorities, when the law requires it</li></ul>
     <p>These companies may keep or handle details in other countries.</p>
     <h2>How long we keep details</h2><p>We keep an account’s records while the account is open. After that, we keep them until you ask us to delete them. We may have to keep some records longer, such as payments, because the law requires it. If you stop emails from a business, we keep your address on its stop list so that it is not emailed again.</p>
-    <h2>Your choices</h2><p>You can ask to see, correct or delete your details, or complain about how we use them. Please <WriteToUs />. If a business used Clivoy to contact you, you can also ask that business. Every email that a business sends you through Clivoy has a link to stop more of them. Depending on where you live, you can also complain to your data protection authority.</p>
+    <h2>Your choices</h2><p>You can ask to see, correct or delete your details, or complain about how we use them. Please <WriteToUs />. If a business used Clivoy to contact you, you can also ask that business.{c.deletion_days && ` When you ask us to delete your details, we do it within ${c.deletion_days} days, except for records that the law requires us to keep and the stop list above.`} Every email that a business sends you through Clivoy has a link to stop more of them. Depending on where you live, you can also complain to your data protection authority.</p>
     <h2>Changes</h2><p>If we change this policy, we put the new version here with a new date.</p></main>;
 }
