@@ -49,7 +49,11 @@ Stop it with Ctrl+C. To erase the test data: `docker compose -f compose.try.yml 
 
 ## 3. Your server
 
-This is for a new VPS with **Ubuntu 24.04**, full root access and 2 GB of memory or more. Shared hosting with cPanel cannot run it.
+This is for a VPS with **Ubuntu 24.04**, full root access and 2 GB of free memory or more. Shared hosting with cPanel cannot run it.
+
+**Other websites can run on the same server, with the same IP address.** Each domain points to that address, and the web server in front
+(Nginx or Apache) looks at the domain and picks the right site. Clivoy stays in its own folder, containers and database, and uses its own port
+inside the server. The set-up does not change your other sites. Make a snapshot or backup of the server before you start, to be safe.
 
 **Have these ready:**
 
@@ -73,8 +77,8 @@ ssh root@203.0.113.10
 
 ```
 apt-get update && apt-get install -y git
-git clone https://github.com/KaraDoom/Dakflow.git clivoy
-cd clivoy
+git clone https://github.com/KaraDoom/Dakflow.git /opt/clivoy
+cd /opt/clivoy
 bash setup.sh
 ```
 
@@ -82,23 +86,18 @@ It checks that email can leave the server, installs Docker, makes all the secret
 If it says that port 465 or 587 is **BLOCKED**, ask your server company to open outgoing ports 465 and 587.
 If something goes wrong, run `bash setup.sh` again. It keeps your settings and your data.
 
-**Step 4. Open the link in the email** within 48 hours, set your password, and turn on two-step verification with an authenticator app on your phone.
+**Step 4. Add the domain to your web server.** If other websites run here, or will run here, the script ends with about five lines to copy and
+paste. They add one new file for Clivoy to Nginx or Apache, and get a free HTTPS certificate. Wait until the domain points to the server first.
+If Clivoy is the only website, skip this step, because it does this itself.
 
-**To change a setting later:** `cd clivoy`, then `nano .env`, save, and run `docker compose up -d`. Each line is explained in the file.
+**Step 5. Open the link in the email** within 48 hours, set your password, and turn on two-step verification with an authenticator app on your phone.
+
+**To change a setting later:** `cd /opt/clivoy`, then `nano .env`, save, and run `docker compose up -d`. Each line is explained in the file.
 
 **Copy `ENCRYPTION_KEYS` from `.env` to a safe place outside the server.** Without it, nobody can read your customers' saved email passwords again.
 
-**If the server already runs Nginx or another website:** leave `COMPOSE_PROFILES` empty in `.env`. Clivoy then listens only on
-`127.0.0.1:3000`. Point your web server there. It must replace this header, or visitors can avoid the rate limits:
-
-```
-location / {
-    proxy_pass http://127.0.0.1:3000;
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-For $remote_addr;
-    client_max_body_size 4m;
-}
-```
+**Another web server than Nginx or Apache:** send your Clivoy domain to `http://127.0.0.1:3000`, or the port in `WEB_PORT` in `.env`. It must
+replace the `X-Forwarded-For` header with the visitor's address, or visitors can avoid the rate limits.
 
 ### The check inbox
 
